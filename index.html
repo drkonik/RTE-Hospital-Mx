@@ -4,14 +4,10 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>ফার্মেসি ম্যানেজার</title>
-    <!-- Tailwind CSS (Styling) -->
     <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
-    <!-- React & ReactDOM (Core Engine) -->
     <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
     <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
-    <!-- Babel (To run React code in Mobile) -->
     <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
-    <!-- Lucide Icons (Icons script) -->
     <script src="https://unpkg.com/lucide@latest"></script>
 </head>
 <body class="bg-slate-50 text-slate-800">
@@ -19,7 +15,10 @@
     <div id="root"></div>
 
     <script type="text/babel">
-        // Lucide Icons Integration for Single File Browser Environment
+        // React Hooks extraction to fix "useState is not defined" error
+        const { useState, useEffect, useMemo } = React;
+
+        // Lucide Icons Integration
         const {
           Package, Users, ClipboardList, TrendingUp, AlertTriangle, LogOut,
           Plus, Search, ShieldCheck, User, Check, X, PlusCircle, BarChart3,
@@ -32,7 +31,7 @@
             const res = localStorage.getItem(key);
             return res ? JSON.parse(res) : [];
           } catch (e) {
-            console.error("স্টোরেজ থেকে ডেটা লোড করতে সমস্যা হয়েছে:", e);
+            console.error("স্টোরেজ থেকে ডেটা লোড করতে समस्या হয়েছে:", e);
             return [];
           }
         }
@@ -495,11 +494,11 @@
           function saveEdit(s) { setEditErr(""); const newName = editForm.name.trim(); const newUsername = editForm.username.trim().toLowerCase(); if (!newName || !newUsername) { setEditErr("নাম ও ইউজারনেম জরুরি"); return; } if (users.some(u => u.id !== s.id && u.username === newUsername)) { setEditErr("এই ইউজারনেম অন্য কেউ ব্যবহার করছে"); return; } const idLocked = !!(s.idNo && s.idNo.trim()); const finalIdNo = idLocked ? s.idNo : (editForm.idNo || "").trim(); const updated = users.map(u => { if (u.id !== s.id) return u; const next = { ...u, name: newName, username: newUsername, photo: editForm.photo, fatherName: editForm.fatherName, motherName: editForm.motherName, dob: editForm.dob, address: editForm.address, mobile: editForm.mobile, idNo: finalIdNo, nid: editForm.nid, spouseName: editForm.spouseName }; if (editForm.password.trim()) next.password = editForm.password.trim(); return next; }); persistUsers(updated); setEditingId(null); }
           return (
             <div className="space-y-3">
-              <button onClick={()=> { setShowForm(!showForm); setEditingId(null); }} className="w-full bg-teal-700 text-white rounded-xl py-2.5 text-sm font-semibold flex items-center justify-center gap-2"><PlusCircle size={16}/> নতুন কর্মচারী যোগ করুন</button>
+              <button onClick={()=> { setShowForm(!showForm); setEditingId(null); }} className="w-full bg-teal-700 text-white rounded-xl py-2.5 text-sm font-semibold flex items-center justify-center gap-2"><PlusCircle size={16}/> নতুন कर्मचारी যোগ করুন</button>
               {showForm && (
                 <form onSubmit={addStaff} className="bg-white border border-slate-200 rounded-xl p-4 space-y-2.5">
                   <h3 className="text-sm font-bold text-slate-700 border-b pb-1">নতুন কর্মচারী ফরম</h3>
-                  <input placeholder="कर्मचारীর নাম" value={form.name} onChange={e=>setForm({...form,name:e.target.value})} className={fieldClass} />
+                  <input placeholder="কর্মচারীর নাম" value={form.name} onChange={e=>setForm({...form,name:e.target.value})} className={fieldClass} />
                   <input placeholder="ইউজারনেম" value={form.username} onChange={e=>setForm({...form,username:e.target.value})} className={fieldClass} />
                   <input type="password" placeholder="পাসওয়ার্ড" value={form.password} onChange={e=>setForm({...form,password:e.target.value})} className={fieldClass} />
                   {formErr && <p className="text-rose-600 text-xs font-semibold">{formErr}</p>}
@@ -578,14 +577,14 @@
           const tabs = [ { key: "inventory", label: "আমার স্টক", icon: Package }, { key: "request", label: "অনুরোধ", icon: ArrowDownCircle }, { key: "sell", label: "বিক্রি", icon: ArrowUpCircle }, { key: "reports", label: "রিপোর্ট", icon: BarChart3 }, { key: "profile", label: "প্রোফাইল", icon: User } ];
           return (
             <div className="min-h-screen bg-slate-50 pb-12">
-              <TopBar title={currentUser.name} subtitle="কর্মচারী ড্যাশবোর্ড" onLogout={onLogout} />
+              <TopBar title={currentUser.name} subtitle="कर्मचारी ড্যাশবোর্ড" onLogout={onLogout} />
               <TabBar tabs={tabs} active={tab} setActive={setTab} />
               <div className="p-4 max-w-md mx-auto space-y-4">
                 {tab === "inventory" && <StaffInventoryTab myInv={myInv} />}
                 {tab === "request" && <StockRequestTab currentUser={currentUser} mainInv={mainInv} requests={requests} persistRequests={persistRequests} />}
                 {tab === "sell" && <SellTab currentUser={currentUser} myInv={myInv} staffInv={staffInv} persistStaffInv={persistStaffInv} sales={sales} persistSales={persistSales} />}
                 {tab === "reports" && <ReportsTab sales={mySales} staffs={[]} isOwner={false} />}
-                {tab === "profile" && <SelfProfileTab currentUser={currentUser} setCurrentUser={setCurrentUser} users={users} persistUsers={persistUsers} roleLabel="কর্মচারী" />}
+                {tab === "profile" && <SelfProfileTab currentUser={currentUser} setCurrentUser={setCurrentUser} users={users} persistUsers={persistUsers} roleLabel="कर्मचारी" />}
               </div>
             </div>
           );
