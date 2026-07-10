@@ -1,0 +1,1369 @@
+import React, { useState, useEffect, useMemo, useRef } from "react";
+import {
+  Package, Users, ClipboardList, TrendingUp, AlertTriangle, LogOut,
+  Plus, Search, ShieldCheck, User, Check, X, PlusCircle, BarChart3,
+  ArrowDownCircle, ArrowUpCircle, Loader2, Pill
+} from "lucide-react";
+
+// ---------- storage helpers ----------
+async function loadCollection(key) {
+  try {
+    const res = await window.storage.get(key, true);
+    return res ? JSON.parse(res.value) : [];
+  } catch (e) {
+    return [];
+  }
+}
+async function saveCollection(key, arr) {
+  try {
+    await window.storage.set(key, JSON.stringify(arr), true);
+  } catch (e) {
+    console.error("storage save failed", key, e);
+  }
+}
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const todayISO = () => new Date().toISOString().slice(0, 10);
+const daysUntil = (dateStr) => {
+  if (!dateStr) return 0;
+  const d1 = new Date(todayISO());
+  const d2 = new Date(dateStr);
+  return Math.ceil((d2 - d1) / (1000 * 60 * 60 * 24));
+};
+const money = (n) => `৳${Number(n || 0).toLocaleString("en-BD", { maximumFractionDigits: 2 })}`;
+
+function resizeImageFile(file, maxDim = 320, quality = 0.75) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const img = new Image();
+      img.onload = () => {
+        let { width, height } = img;
+        if (width > height) { if (width > maxDim) { height = Math.round(height * (maxDim / width)); width = maxDim; } }
+        else { if (height > maxDim) { width = Math.round(width * (maxDim / height)); height = maxDim; } }
+        const canvas = document.createElement("canvas");
+        canvas.width = width; canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL("image/jpeg", quality));
+      };
+      img.onerror = () => reject(new Error("ছবি লোড করা যায়নি"));
+      img.src = ev.target.result;
+    };
+    reader.onerror = () => reject(new Error("ছবি পড়া যায়নি"));
+    reader.readAsDataURL(file);
+  });
+}
+
+// ---------- keys ----------
+const K_USERS = "db:users";
+const K_MAIN = "db:main_inventory";
+const K_STAFF_INV = "db:staff_inventory";
+const K_REQUESTS = "db:stock_requests";
+const K_SALES = "db:sales_history";
+const K_CATEGORIES = "db:categories";
+
+class ErrorBoundary extends React.Component {
+  constructor(props) { super(props); this.state = { error: null }; }
+  static getDerivedStateFromError(error) { return { error }; }
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="min-h-screen bg-rose-50 p-4">
+          <div className="bg-white border border-rose-300 rounded-xl p-4">
+            <p className="font-bold text-rose-700 mb-2">⚠️ অ্যাপ ক্র্যাশ করেছে</p>
+            <p className="text-xs text-slate-600 break-all">{String(this.state.error && this.state.error.message || this.state.error)}</p>
+            <button onClick={() => this.setState({ error: null })} className="mt-3 bg-rose-600 text-white text-sm px-3 py-1.5 rounded-lg">আবার চেষ্টা করুন</button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+// ---------- global error catcher ----------
+function useGlobalErrorCatcher() {
+  const [err, setErr] = useState(null);
+  useEffect(() => {
+    const onErr = (e) => {
+      setErr((e.error && e.error.message) || e.message || "অজানা এরর");
+    };
+    const onRej = (e) => {
+      setErr((e.reason && e.reason.message) || String(e.reason) || "অজানা এরর (promise)");
+    };
+    window.addEventListener("error", onErr);
+    window.addEventListener("unhandledrejection", onRej);
+    return () => {
+      window.removeEventListener("error", onErr);
+      window.removeEventListener("unhandledrejection", onRej);
+    };
+  }, []);
+  return [err, setErr];
+}
+
+function ErrorBanner({ err, clear }) {
+  if (!err) return null;
+  return (
+    <div className="bg-rose-600 text-white text-xs px-3 py-2 flex items-start justify-between gap-2 sticky top-0 z-50">
+      <span className="break-all">⚠️ এরর: {err}</span>
+      <button onClick={clear} className="shrink-0 underline">বন্ধ</button>
+    </div>
+  );
+}
+
+export default function PharmacyApp() {
+  const [globalErr, setGlobalErr] = useGlobalErrorCatcher();
+  const [booting, setBooting] = useState(true);
+  const [users, setUsers] = useState([]);
+  const [mainInv, setMainInv] = useState([]);
+  const [staffInv, setStaffInv] = useState([]);
+  const [requests, setRequests] = useState([]);
+  const [sales, setSales] = useState([]);
+  const [categories, setCategories] = useState([]);
+  const [currentUser, setCurrentUser] = useState(null);
+
+  useEffect(() => {
+    if (typeof window.storage === "undefined") {
+      setGlobalErr("window.storage পাওয়া যায়নি — এই পরিবেশে ডেটা সেভ ফিচার সাপোর্ট করছে না।");
+    }
+  }, [setGlobalErr]);
+
+  useEffect(() => {
+    (async () => {
+      const [u, m, s, r, sl, cat] = await Promise.all([
+        loadCollection(K_USERS),
+        loadCollection(K_MAIN),
+        loadCollection(K_STAFF_INV),
+        loadCollection(K_REQUESTS),
+        loadCollection(K_SALES),
+        loadCollection(K_CATEGORIES),
+      ]);
+      setUsers(u);
+      setMainInv(m);
+      setStaffInv(s);
+      setRequests(r);
+      setSales(sl);
+      setCategories(cat);
+      setBooting(false);
+    })();
+  }, []);
+
+  function persistUsers(next) { setUsers(next); saveCollection(K_USERS, next); return Promise.resolve(); }
+  function persistMain(next) { setMainInv(next); saveCollection(K_MAIN, next); return Promise.resolve(); }
+  function persistStaffInv(next) { setStaffInv(next); saveCollection(K_STAFF_INV, next); return Promise.resolve(); }
+  function persistRequests(next) { setRequests(next); saveCollection(K_REQUESTS, next); return Promise.resolve(); }
+  function persistSales(next) { setSales(next); saveCollection(K_SALES, next); return Promise.resolve(); }
+  function persistCategories(next) { setCategories(next); saveCollection(K_CATEGORIES, next); return Promise.resolve(); }
+
+  let content;
+  if (booting) {
+    content = (
+      <div className="min-h-screen flex items-center justify-center bg-teal-50">
+        <div className="flex flex-col items-center gap-3 text-teal-700">
+          <Loader2 className="animate-spin" size={32} />
+          <p className="font-medium">লোড হচ্ছে...</p>
+        </div>
+      </div>
+    );
+  } else if (!currentUser) {
+    content = (
+      <AuthScreen
+        users={users}
+        persistUsers={persistUsers}
+        onLogin={setCurrentUser}
+      />
+    );
+  } else if (currentUser.role === "admin") {
+    content = (
+      <AdminDashboard
+        currentUser={currentUser}
+        onLogout={() => setCurrentUser(null)}
+        users={users} persistUsers={persistUsers}
+      />
+    );
+  } else if (currentUser.role === "owner") {
+    content = (
+      <OwnerDashboard
+        currentUser={currentUser}
+        setCurrentUser={setCurrentUser}
+        onLogout={() => setCurrentUser(null)}
+        users={users} persistUsers={persistUsers}
+        mainInv={mainInv} persistMain={persistMain}
+        staffInv={staffInv} persistStaffInv={persistStaffInv}
+        requests={requests} persistRequests={persistRequests}
+        sales={sales}
+        categories={categories} persistCategories={persistCategories}
+      />
+    );
+  } else {
+    content = (
+      <StaffDashboard
+        currentUser={currentUser}
+        setCurrentUser={setCurrentUser}
+        onLogout={() => setCurrentUser(null)}
+        users={users} persistUsers={persistUsers}
+        mainInv={mainInv}
+        staffInv={staffInv} persistStaffInv={persistStaffInv}
+        requests={requests} persistRequests={persistRequests}
+        sales={sales} persistSales={persistSales}
+        categories={categories}
+      />
+    );
+  }
+
+  return (
+    <ErrorBoundary>
+      <ErrorBanner err={globalErr} clear={() => setGlobalErr(null)} />
+      {content}
+    </ErrorBoundary>
+  );
+}
+
+// ==================== AUTH ====================
+function AuthScreen({ users, persistUsers, onLogin }) {
+  const hasOwner = users.some((u) => u.role === "owner");
+  const [mode, setMode] = useState(hasOwner ? "login" : "setup");
+  const [name, setName] = useState("");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function handleSetupOwner(e) {
+    e.preventDefault();
+    setErr("");
+    if (!name.trim() || !username.trim() || !password.trim()) {
+      setErr("সবগুলো ঘর পূরণ করুন");
+      return;
+    }
+    setBusy(true);
+    try {
+      const owner = {
+        id: uid(), name: name.trim(), username: username.trim().toLowerCase(),
+        password, role: "owner", isActive: true, createdAt: new Date().toISOString(),
+      };
+      const next = [...users, owner];
+      await persistUsers(next);
+      onLogin(owner);
+    } catch (ex) {
+      setErr("সমস্যা হয়েছে: " + (ex && ex.message ? ex.message : String(ex)));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleLogin(e) {
+    e.preventDefault();
+    setErr("");
+    try {
+      const uname = username.trim().toLowerCase();
+      if (uname === "admin" && password === "admin") {
+        onLogin({ id: "__admin__", role: "admin", name: "Admin", username: "admin" });
+        return;
+      }
+      const found = users.find(
+        (u) => u.username === uname && u.password === password
+      );
+      if (!found) { setErr("ইউজারনেম বা পাসওয়ার্ড ভুল"); return; }
+      if (found.isActive === false) { setErr("এই আইডি নিষ্ক্রিয় করা হয়েছে"); return; }
+      onLogin(found);
+    } catch (ex) {
+      setErr("সমস্যা হয়েছে: " + (ex && ex.message ? ex.message : String(ex)));
+    }
+  }
+
+  return (
+    <div className="min-h-screen bg-gradient-to-b from-teal-800 to-teal-900 flex items-center justify-center p-4">
+      <div className="w-full max-w-sm">
+        <div className="flex flex-col items-center mb-6 text-white">
+          <div className="bg-white/10 rounded-2xl p-3 mb-3">
+            <Pill size={32} />
+          </div>
+          <h1 className="text-2xl font-bold tracking-tight">ফার্মেসি ম্যানেজার</h1>
+          <p className="text-teal-200 text-sm mt-1">স্টক, বিক্রি ও রিপোর্ট — এক জায়গায়</p>
+        </div>
+
+        <div className="bg-white rounded-2xl shadow-xl p-6">
+          {mode === "setup" ? (
+            <>
+              <h2 className="text-lg font-semibold text-slate-800 mb-1">মালিক অ্যাকাউন্ট তৈরি করুন</h2>
+              <p className="text-sm text-slate-500 mb-4">প্রথমবার — আপনার Owner প্রোফাইল সেট করুন</p>
+              <form onSubmit={handleSetupOwner} className="space-y-3">
+                <input value={name} onChange={(e) => setName(e.target.value)} placeholder="আপনার নাম"
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600" />
+                <input value={username} onChange={(e) => setUsername(e.target.value)} placeholder="ইউজারনেম"
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600" />
+                <input value={password} onChange={(e) => setPassword(e.target.value)} type="password" placeholder="পাসওয়ার্ড"
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600" />
+                {err && <p className="text-rose-600 text-sm">{err}</p>}
+                <button type="submit" disabled={busy} className="w-full bg-teal-700 hover:bg-teal-800 text-white rounded-lg py-2.5 font-medium text-sm flex items-center justify-center gap-2">
+                  {busy && <Loader2 className="animate-spin" size={16} />} Owner অ্যাকাউন্ট তৈরি করুন
+                </button>
+              </form>
+            </>
+          ) : (
+            <>
+              <h2 className="text-lg font-semibold text-slate-800 mb-1">লগইন করুন</h2>
+              <p className="text-sm text-slate-500 mb-4">আপনার আইডি দিয়ে প্রবেশ করুন</p>
+              <form onSubmit={handleLogin} className="space-y-3">
+                <input value={username} onChange={(e) => setUsername(e.target.value)} placeholder="ইউজারনেম"
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600" />
+                <input value={password} onChange={(e) => setPassword(e.target.value)} type="password" placeholder="পাসওয়ার্ড"
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600" />
+                {err && <p className="text-rose-600 text-sm">{err}</p>}
+                <button type="submit" className="w-full bg-teal-700 hover:bg-teal-800 text-white rounded-lg py-2.5 font-medium text-sm">
+                  প্রবেশ করুন
+                </button>
+              </form>
+            </>
+          )}
+          <button onClick={() => { setMode(mode === "setup" ? "login" : "setup"); setErr(""); }} className="w-full text-center text-xs text-teal-700 mt-4">
+            {mode === "setup" ? "আগে থেকে অ্যাকাউন্ট আছে? লগইন করুন (Admin সহ)" : "প্রথমবার? Owner অ্যাকাউন্ট তৈরি করুন"}
+          </button>
+        </div>
+        <p className="text-center text-teal-300 text-xs mt-4">ডেটা এই ডিভাইস ও ব্রাউজারে নিরাপদে সেভ থাকে</p>
+      </div>
+    </div>
+  );
+}
+
+// ==================== SHARED UI ====================
+function TopBar({ title, subtitle, onLogout }) {
+  return (
+    <div className="bg-teal-800 text-white px-4 py-4 flex items-center justify-between sticky top-0 z-10">
+      <div>
+        <h1 className="font-bold text-lg leading-tight">{title}</h1>
+        {subtitle && <p className="text-teal-200 text-xs">{subtitle}</p>}
+      </div>
+      <button onClick={onLogout} className="bg-teal-900/50 hover:bg-teal-900 rounded-lg p-2">
+        <LogOut size={18} />
+      </button>
+    </div>
+  );
+}
+function TabBar({ tabs, active, setActive }) {
+  return (
+    <div className="flex overflow-x-auto bg-white border-b border-slate-200 sticky top-[64px] z-10">
+      {tabs.map((t) => (
+        <button key={t.key} onClick={() => setActive(t.key)}
+          className={`flex-1 min-w-[80px] flex flex-col items-center gap-1 py-2.5 text-xs font-medium border-b-2 transition ${
+            active === t.key ? "border-teal-700 text-teal-800" : "border-transparent text-slate-400"
+          }`}>
+          <t.icon size={18} />
+          {t.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+function ExpiryBadge({ expiryDate }) {
+  const d = daysUntil(expiryDate);
+  if (d < 0) return <span className="text-[11px] font-semibold bg-rose-600 text-white px-2 py-0.5 rounded-full whitespace-nowrap">মেয়াদ শেষ</span>;
+  if (d <= 30) return <span className="flex items-center gap-1 text-[11px] font-semibold bg-rose-100 text-rose-700 px-2 py-0.5 rounded-full whitespace-nowrap"><AlertTriangle size={11}/> {d} দিন বাকি</span>;
+  return <span className="text-[11px] text-slate-400 whitespace-nowrap">মেয়াদ: {expiryDate}</span>;
+}
+function Empty({ text }) {
+  return <div className="text-center text-slate-400 text-sm py-10">{text}</div>;
+}
+
+const fieldClass = "w-full border border-slate-300 rounded-lg px-2 py-2 text-sm";
+
+function PersonalInfoFields({ form, setForm, idLocked }) {
+  const [photoErr, setPhotoErr] = useState("");
+  const fileInputRef = useRef(null);
+  async function handlePhoto(e) {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    try {
+      setPhotoErr("");
+      const url = await resizeImageFile(file);
+      setForm((f) => ({ ...f, photo: url }));
+    } catch (ex) {
+      setPhotoErr("ছবি আপলোড ব্যর্থ হয়েছে");
+    } finally {
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  }
+  return (
+    <>
+      <div className="flex items-center gap-3">
+        {form.photo ? (
+          <img src={form.photo} alt="profile" className="w-16 h-16 rounded-full object-cover border border-slate-200" />
+        ) : (
+          <div className="w-16 h-16 rounded-full bg-slate-100 flex items-center justify-center text-slate-400">
+            <User size={24} />
+          </div>
+        )}
+        <input ref={fileInputRef} type="file" accept="image/*" className="hidden" onChange={handlePhoto} />
+        <button type="button" onClick={() => fileInputRef.current && fileInputRef.current.click()}
+          className="text-xs bg-slate-100 text-slate-600 px-3 py-1.5 rounded-lg font-medium">
+          ছবি আপলোড
+        </button>
+        {form.photo && (
+          <button type="button" onClick={() => setForm((f) => ({ ...f, photo: "" }))}
+            className="text-xs bg-rose-50 text-rose-600 px-3 py-1.5 rounded-lg font-medium">
+            মুছুন
+          </button>
+        )}
+      </div>
+      {photoErr && <p className="text-rose-600 text-xs">{photoErr}</p>}
+      <input placeholder="পিতার নাম" value={form.fatherName || ""} onChange={e=>setForm({...form, fatherName:e.target.value})} className={fieldClass} />
+      <input placeholder="মাতার নাম" value={form.motherName || ""} onChange={e=>setForm({...form, motherName:e.target.value})} className={fieldClass} />
+      <div>
+        <label className="text-[11px] text-slate-400 block mb-1">জন্ম তারিখ</label>
+        <input type="date" value={form.dob || ""} onChange={e=>setForm({...form, dob:e.target.value})} className={fieldClass} />
+      </div>
+      <input placeholder="ঠিকানা" value={form.address || ""} onChange={e=>setForm({...form, address:e.target.value})} className={fieldClass} />
+      <input placeholder="মোবাইল নাম্বার" value={form.mobile || ""} onChange={e=>setForm({...form, mobile:e.target.value})} className={fieldClass} />
+      <div>
+        <input placeholder="আইডি নং" value={form.idNo || ""} disabled={idLocked}
+          onChange={e=>setForm({...form, idNo:e.target.value})}
+          className={`${fieldClass} ${idLocked ? "bg-slate-100 text-slate-400" : ""}`} />
+        {idLocked && <p className="text-[11px] text-slate-400 mt-1">আইডি নং একবার সেভ হয়ে গেলে আর পরিবর্তন করা যায় না</p>}
+      </div>
+      <input placeholder="NID নাম্বার" value={form.nid || ""} onChange={e=>setForm({...form, nid:e.target.value})} className={fieldClass} />
+      <input placeholder="স্বামী/স্ত্রীর নাম" value={form.spouseName || ""} onChange={e=>setForm({...form, spouseName:e.target.value})} className={fieldClass} />
+    </>
+  );
+}
+
+function personalFieldsFrom(u) {
+  return {
+    photo: u.photo || "", fatherName: u.fatherName || "", motherName: u.motherName || "",
+    dob: u.dob || "", address: u.address || "", mobile: u.mobile || "",
+    idNo: u.idNo || "", nid: u.nid || "", spouseName: u.spouseName || "",
+  };
+}
+
+function DateRangeFilter({ preset, setPreset, from, setFrom, to, setTo }) {
+  return (
+    <div className="bg-white rounded-xl border border-slate-200 p-3 mb-3">
+      <div className="flex gap-2 flex-wrap mb-2">
+        {[["week","এই সপ্তাহ"],["month","এই মাস"],["year","এই বছর"],["custom","কাস্টম"]].map(([k,l]) => (
+          <button key={k} onClick={() => setPreset(k)}
+            className={`text-xs px-3 py-1.5 rounded-full font-medium transition ${preset===k ? "bg-teal-700 text-white" : "bg-slate-100 text-slate-600"}`}>
+            {l}
+          </button>
+        ))}
+      </div>
+      {preset === "custom" && (
+        <div className="flex gap-2 animate-fadeIn">
+          <input type="date" value={from} onChange={(e)=>setFrom(e.target.value)} className="flex-1 border border-slate-300 rounded-lg px-2 py-1.5 text-xs" />
+          <input type="date" value={to} onChange={(e)=>setTo(e.target.value)} className="flex-1 border border-slate-300 rounded-lg px-2 py-1.5 text-xs" />
+        </div>
+      )}
+    </div>
+  );
+}
+function rangeFor(preset, from, to) {
+  const now = new Date();
+  if (preset === "custom") return { from, to: to || todayISO() };
+  if (preset === "week") {
+    const d = new Date(now); d.setDate(d.getDate() - 7);
+    return { from: d.toISOString().slice(0,10), to: todayISO() };
+  }
+  if (preset === "year") {
+    const d = new Date(now); d.setFullYear(d.getFullYear() - 1);
+    return { from: d.toISOString().slice(0,10), to: todayISO() };
+  }
+  const d = new Date(now); d.setMonth(d.getMonth() - 1);
+  return { from: d.toISOString().slice(0,10), to: todayISO() };
+}
+
+// ==================== OWNER DASHBOARD ====================
+function OwnerDashboard(props) {
+  const { currentUser, setCurrentUser, onLogout, users, persistUsers, mainInv, persistMain, staffInv, persistStaffInv, requests, persistRequests, sales, categories, persistCategories } = props;
+  const [tab, setTab] = useState("inventory");
+  const staffs = users.filter((u) => u.role === "staff");
+  const pendingCount = requests.filter((r) => r.status === "pending").length;
+
+  const tabs = [
+    { key: "inventory", label: "মূল স্টক", icon: Package },
+    { key: "requests", label: `অনুরোধ${pendingCount ? ` (${pendingCount})` : ""}`, icon: ClipboardList },
+    { key: "staff", label: "कर्मचारी", icon: Users },
+    { key: "reports", label: "রিপোর্ট", icon: BarChart3 },
+    { key: "profile", label: "প্রোফাইল", icon: User },
+  ];
+
+  return (
+    <div className="min-h-screen bg-slate-50 pb-8">
+      <TopBar title={`স্বাগতম, ${currentUser.name}`} subtitle="মালিক ড্যাশবোর্ড" onLogout={onLogout} />
+      <TabBar tabs={tabs} active={tab} setActive={setTab} />
+      <div className="p-4">
+        {tab === "inventory" && <MainInventoryTab mainInv={mainInv} persistMain={persistMain} categories={categories} persistCategories={persistCategories} />}
+        {tab === "requests" && (
+          <RequestsTab requests={requests} persistRequests={persistRequests}
+            mainInv={mainInv} persistMain={persistMain}
+            staffInv={staffInv} persistStaffInv={persistStaffInv} />
+        )}
+        {tab === "staff" && <StaffManageTab users={users} persistUsers={persistUsers} currentUser={currentUser} />}
+        {tab === "reports" && <ReportsTab sales={sales} staffs={staffs} isOwner categories={categories} mainInv={mainInv} staffInv={staffInv} />}
+        {tab === "profile" && <SelfProfileTab currentUser={currentUser} setCurrentUser={setCurrentUser} users={users} persistUsers={persistUsers} roleLabel="মালিক" />}
+      </div>
+    </div>
+  );
+}
+
+function MainInventoryTab({ mainInv, persistMain, categories, persistCategories }) {
+  const [showForm, setShowForm] = useState(false);
+  const [showCatManager, setShowCatManager] = useState(false);
+  const [search, setSearch] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("all");
+  const [form, setForm] = useState({ medicineName: "", genericName: "", companyName: "", batchNo: "", expiryDate: "", purchasePrice: "", sellingPrice: "", quantity: "", unit: "pcs", category: "" });
+  const [formErr, setFormErr] = useState("");
+  const [newCat, setNewCat] = useState("");
+  const [catErr, setCatErr] = useState("");
+
+  function addCategory(e) {
+    if (e && e.preventDefault) e.preventDefault();
+    setCatErr("");
+    const name = newCat.trim();
+    if (!name) { setCatErr("ক্যাটাগরির নাম লিখুন"); return; }
+    if (categories.some(c => c.toLowerCase() === name.toLowerCase())) { setCatErr("এই ক্যাটাগরি আগে থেকেই আছে"); return; }
+    persistCategories([...categories, name]);
+    setNewCat("");
+  }
+
+  function deleteCategory(name) {
+    persistCategories(categories.filter(c => c !== name));
+  }
+
+  function addMedicine(e) {
+    if (e && e.preventDefault) e.preventDefault();
+    setFormErr("");
+    if (!form.medicineName.trim() || !form.quantity || !form.expiryDate) {
+      setFormErr("ওষুধের নাম, মেয়াদ ও পরিমাণ আবশ্যক");
+      return;
+    }
+    const entry = { id: uid(), ...form, purchasePrice: Number(form.purchasePrice)||0, sellingPrice: Number(form.sellingPrice)||0, quantity: Number(form.quantity), updatedAt: new Date().toISOString() };
+    persistMain([entry, ...mainInv]);
+    setForm({ medicineName: "", genericName: "", companyName: "", batchNo: "", expiryDate: "", purchasePrice: "", sellingPrice: "", quantity: "", unit: "pcs", category: "" });
+    setShowForm(false);
+  }
+
+  const filtered = mainInv.filter((m) => {
+    const matchesSearch = (m.medicineName || "").toLowerCase().includes(search.toLowerCase()) ||
+      (m.genericName||"").toLowerCase().includes(search.toLowerCase());
+    const matchesCategory = categoryFilter === "all" || m.category === categoryFilter;
+    return matchesSearch && matchesCategory;
+  });
+
+  return (
+    <div>
+      <div className="flex gap-2 mb-2">
+        <div className="flex-1 flex items-center gap-2 bg-white border border-slate-300 rounded-lg px-3 py-2">
+          <Search size={16} className="text-slate-400" />
+          <input value={search} onChange={(e)=>setSearch(e.target.value)} placeholder="ওষুধ খুঁজুন..." className="flex-1 text-sm outline-none" />
+        </div>
+        <button onClick={()=>setShowForm(!showForm)} className="bg-teal-700 text-white rounded-lg px-3 flex items-center gap-1 text-sm font-medium shrink-0">
+          <Plus size={16}/> যোগ
+        </button>
+      </div>
+
+      <div className="flex gap-2 mb-3">
+        <select value={categoryFilter} onChange={e=>setCategoryFilter(e.target.value)} className="flex-1 border border-slate-300 rounded-lg px-2 py-2 text-sm bg-white">
+          <option value="all">সব ক্যাটাগরি</option>
+          {categories.map(c => <option key={c} value={c}>{c}</option>)}
+        </select>
+        <button onClick={()=>setShowCatManager(!showCatManager)} className="bg-slate-100 text-slate-600 rounded-lg px-3 text-xs font-medium whitespace-nowrap shrink-0">
+          ক্যাটাগরি ম্যানেজ
+        </button>
+      </div>
+
+      {showCatManager && (
+        <div className="bg-white border border-slate-200 rounded-xl p-4 mb-4">
+          <h3 className="font-semibold text-slate-700 text-sm mb-2">ক্যাটাগরি তৈরি করুন</h3>
+          <form onSubmit={addCategory} className="flex gap-2 mb-2">
+            <input value={newCat} onChange={e=>setNewCat(e.target.value)} placeholder="নতুন ক্যাটাগরির নাম" className="flex-1 border border-slate-300 rounded-lg px-2 py-2 text-sm" />
+            <button type="submit" className="bg-teal-700 text-white rounded-lg px-3 text-sm font-medium">যোগ</button>
+          </form>
+          {catErr && <p className="text-rose-600 text-xs mb-2">{catErr}</p>}
+          {categories.length === 0 ? (
+            <p className="text-xs text-slate-400">কোনো ক্যাটাগরি তৈরি করা হয়নি</p>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              {categories.map(c => (
+                <span key={c} className="flex items-center gap-1 bg-teal-50 text-teal-700 text-xs px-2.5 py-1 rounded-full">
+                  {c}
+                  <button type="button" onClick={()=>deleteCategory(c)} className="text-teal-500 hover:text-rose-600"><X size={12}/></button>
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {showForm && (
+        <form onSubmit={addMedicine} className="bg-white border border-slate-200 rounded-xl p-4 mb-4 space-y-2">
+          <div className="grid grid-cols-2 gap-2">
+            <input placeholder="ওষুধের নাম*" value={form.medicineName} onChange={e=>setForm({...form, medicineName:e.target.value})} className="border border-slate-300 rounded-lg px-2 py-2 text-sm col-span-2" />
+            <select value={form.category} onChange={e=>setForm({...form, category:e.target.value})} className="border border-slate-300 rounded-lg px-2 py-2 text-sm col-span-2 bg-white">
+              <option value="">ক্যাটাগরি নির্বাচন করুন (ঐচ্ছিক)</option>
+              {categories.map(c => <option key={c} value={c}>{c}</option>)}
+            </select>
+            <input placeholder="জেনেরিক নাম" value={form.genericName} onChange={e=>setForm({...form, genericName:e.target.value})} className="border border-slate-300 rounded-lg px-2 py-2 text-sm" />
+            <input placeholder="কোম্পানি" value={form.companyName} onChange={e=>setForm({...form, companyName:e.target.value})} className="border border-slate-300 rounded-lg px-2 py-2 text-sm" />
+            <input placeholder="ব্যাচ নং" value={form.batchNo} onChange={e=>setForm({...form, batchNo:e.target.value})} className="border border-slate-300 rounded-lg px-2 py-2 text-sm" />
+            <input type="date" value={form.expiryDate} onChange={e=>setForm({...form, expiryDate:e.target.value})} className="border border-slate-300 rounded-lg px-2 py-2 text-sm" />
+            <input type="number" placeholder="পরিমাণ*" value={form.quantity} onChange={e=>setForm({...form, quantity:e.target.value})} className="border border-slate-300 rounded-lg px-2 py-2 text-sm" />
+            <input placeholder="ইউনিট (pcs/strip)" value={form.unit} onChange={e=>setForm({...form, unit:e.target.value})} className="border border-slate-300 rounded-lg px-2 py-2 text-sm" />
+            <input type="number" placeholder="ক্রয় মূল্য" value={form.purchasePrice} onChange={e=>setForm({...form, purchasePrice:e.target.value})} className="border border-slate-300 rounded-lg px-2 py-2 text-sm" />
+            <input type="number" placeholder="বিক্রয় মূল্য" value={form.sellingPrice} onChange={e=>setForm({...form, sellingPrice:e.target.value})} className="border border-slate-300 rounded-lg px-2 py-2 text-sm" />
+          </div>
+          {formErr && <p className="text-rose-600 text-xs">{formErr}</p>}
+          <button type="submit" className="w-full bg-teal-700 text-white rounded-lg py-2 text-sm font-medium">স্টকে যোগ করুন</button>
+        </form>
+      )}
+
+      {filtered.length === 0 ? <Empty text="কোনো ওষুধ পাওয়া যায়নি। উপরে থেকে যোগ করুন।" /> : (
+        <div className="space-y-2">
+          {filtered.map((m) => (
+            <div key={m.id} className="bg-white border border-slate-200 rounded-xl p-3 shadow-sm">
+              <div className="flex justify-between items-start gap-2">
+                <div>
+                  <p className="font-semibold text-slate-800 text-sm">{m.medicineName}</p>
+                  <p className="text-xs text-slate-500">{m.genericName} • {m.companyName}</p>
+                  {m.category && <span className="inline-block mt-1 bg-teal-50 text-teal-700 text-[10px] px-2 py-0.5 rounded-full">{m.category}</span>}
+                </div>
+                <ExpiryBadge expiryDate={m.expiryDate} />
+              </div>
+              <div className="flex justify-between items-center mt-2 text-xs text-slate-600 border-t border-slate-50 pt-2">
+                <span>স্টক: <b>{m.quantity} {m.unit || 'pcs'}</b></span>
+                <span>বিক্রয় মূল্য: <b>{money(m.sellingPrice)}</b></span>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function RequestsTab({ requests, persistRequests, mainInv, persistMain, staffInv, persistStaffInv }) {
+  const pending = requests.filter(r => r.status === "pending").sort((a,b)=> new Date(b.requestedAt)-new Date(a.requestedAt));
+  const history = requests.filter(r => r.status !== "pending").sort((a,b)=> new Date(b.requestedAt)-new Date(a.requestedAt)).slice(0,20);
+
+  function decide(req, approve) {
+    if (!approve) {
+      persistRequests(requests.map(r => r.id === req.id ? { ...r, status: "rejected" } : r));
+      return;
+    }
+    const medIdx = mainInv.findIndex(m => m.id === req.medicineId);
+    if (medIdx === -1 || mainInv[medIdx].quantity < req.requestedQty) {
+      alert("मूल স্টকে পর্যাপ্ত পরিমাণ নেই।");
+      return;
+    }
+    const med = mainInv[medIdx];
+    const newMain = [...mainInv];
+    newMain[medIdx] = { ...med, quantity: med.quantity - req.requestedQty };
+    persistMain(newMain);
+
+    const existingIdx = staffInv.findIndex(s => s.staffId === req.staffId && s.medicineId === req.medicineId && s.batchNo === med.batchNo);
+    let newStaffInv;
+    if (existingIdx > -1) {
+      newStaffInv = [...staffInv];
+      newStaffInv[existingIdx] = { ...newStaffInv[existingIdx], quantity: newStaffInv[existingIdx].quantity + req.requestedQty };
+    } else {
+      newStaffInv = [...staffInv, {
+        id: uid(), staffId: req.staffId, medicineId: med.id, medicineName: med.medicineName,
+        genericName: med.genericName, companyName: med.companyName, batchNo: med.batchNo, category: med.category || "",
+        expiryDate: med.expiryDate, quantity: req.requestedQty, sellingPrice: med.sellingPrice,
+      }];
+    }
+    persistStaffInv(newStaffInv);
+    persistRequests(requests.map(r => r.id === req.id ? { ...r, status: "approved", approvedAt: new Date().toISOString() } : r));
+  }
+
+  return (
+    <div>
+      <h3 className="font-semibold text-slate-700 text-sm mb-2">অপেক্ষমাণ অনুরোধ</h3>
+      {pending.length === 0 ? <Empty text="কোনো অপেক্ষমাণ অনুরোধ নেই" /> : (
+        <div className="space-y-2 mb-6">
+          {pending.map(r => (
+            <div key={r.id} className="bg-white border border-slate-200 rounded-xl p-3 shadow-sm">
+              <p className="font-semibold text-slate-800 text-sm">{r.medicineName}</p>
+              {r.category && <span className="inline-block mt-1 mb-1 bg-teal-50 text-teal-700 text-[10px] px-2 py-0.5 rounded-full">{r.category}</span>}
+              <p className="text-xs text-slate-500 mb-2">{r.staffName} • পরিমাণ: {r.requestedQty}</p>
+              <div className="flex gap-2">
+                <button onClick={()=>decide(r,true)} className="flex-1 bg-teal-700 text-white rounded-lg py-1.5 text-xs font-medium flex items-center justify-center gap-1"><Check size={14}/> অনুমোদন</button>
+                <button onClick={()=>decide(r,false)} className="flex-1 bg-rose-100 text-rose-700 rounded-lg py-1.5 text-xs font-medium flex items-center justify-center gap-1"><X size={14}/> বাতিল</button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      <h3 className="font-semibold text-slate-700 text-sm mb-2">সাম্প্রতিক ইতিহাস</h3>
+      {history.length === 0 ? <Empty text="কোনো ইতিহাস নেই" /> : (
+        <div className="space-y-2">
+          {history.map(r => (
+            <div key={r.id} className="bg-white border border-slate-200 rounded-xl p-3 flex justify-between items-center shadow-sm">
+              <div>
+                <p className="text-sm font-medium text-slate-700">{r.medicineName} × {r.requestedQty}</p>
+                {r.category && <span className="inline-block mt-1 bg-teal-50 text-teal-700 text-[10px] px-2 py-0.5 rounded-full">{r.category}</span>}
+                <p className="text-xs text-slate-400">{r.staffName}</p>
+              </div>
+              <span className={`text-xs font-semibold px-2 py-1 rounded-full shrink-0 ${r.status==="approved" ? "bg-teal-100 text-teal-700" : "bg-rose-100 text-rose-700"}`}>
+                {r.status === "approved" ? "অনুমোদিত" : "বাতিল"}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function StaffManageTab({ users, persistUsers, currentUser }) {
+  const [showForm, setShowForm] = useState(false);
+  const [form, setForm] = useState({ name: "", username: "", password: "" });
+  const [formErr, setFormErr] = useState("");
+  const staffs = users.filter(u => u.role === "staff");
+
+  const [editingId, setEditingId] = useState(null);
+  const [editForm, setEditForm] = useState({ name: "", username: "", password: "" });
+  const [editErr, setEditErr] = useState("");
+
+  function addStaff(e) {
+    if (e && e.preventDefault) e.preventDefault();
+    setFormErr("");
+    if (!form.name.trim() || !form.username.trim() || !form.password.trim()) {
+      setFormErr("সবগুলো ঘর পূরণ করুন");
+      return;
+    }
+    if (users.some(u => u.username === form.username.trim().toLowerCase())) {
+      setFormErr("এই ইউজারনেম আগে থেকেই আছে।");
+      return;
+    }
+    const staff = { id: uid(), name: form.name.trim(), username: form.username.trim().toLowerCase(), password: form.password, role: "staff", isActive: true, createdBy: currentUser.id, createdAt: new Date().toISOString() };
+    persistUsers([...users, staff]);
+    setForm({ name: "", username: "", password: "" });
+    setShowForm(false);
+  }
+
+  function toggleActive(u) {
+    persistUsers(users.map(x => x.id === u.id ? { ...x, isActive: !x.isActive } : x));
+  }
+
+  function openEdit(s) {
+    setEditingId(s.id);
+    setEditForm({ name: s.name, username: s.username, password: "", ...personalFieldsFrom(s) });
+    setEditErr("");
+    setShowForm(false);
+  }
+
+  function cancelEdit() {
+    setEditingId(null);
+    setEditErr("");
+  }
+
+  function saveEdit(s) {
+    setEditErr("");
+    const newName = editForm.name.trim();
+    const newUsername = editForm.username.trim().toLowerCase();
+    if (!newName || !newUsername) {
+      setEditErr("নাম ও ইউজারনেম খালি রাখা যাবে না");
+      return;
+    }
+    const usernameTaken = users.some(u => u.id !== s.id && u.username === newUsername);
+    if (usernameTaken) {
+      setEditErr("এই ইউজারনেম অন্য কেউ ব্যবহার করছে");
+      return;
+    }
+    const idLocked = !!(s.idNo && s.idNo.trim());
+    const finalIdNo = idLocked ? s.idNo : (editForm.idNo || "").trim();
+    const updated = users.map(u => {
+      if (u.id !== s.id) return u;
+      const next = {
+        ...u, name: newName, username: newUsername,
+        photo: editForm.photo, fatherName: editForm.fatherName, motherName: editForm.motherName,
+        dob: editForm.dob, address: editForm.address, mobile: editForm.mobile,
+        idNo: finalIdNo, nid: editForm.nid, spouseName: editForm.spouseName,
+      };
+      if (editForm.password.trim()) next.password = editForm.password.trim();
+      return next;
+    });
+    persistUsers(updated);
+    setEditingId(null);
+  }
+
+  return (
+    <div>
+      <button onClick={()=>setShowForm(!showForm)} className="w-full bg-teal-700 text-white rounded-lg py-2.5 text-sm font-medium flex items-center justify-center gap-2 mb-4 shadow-sm">
+        <PlusCircle size={16}/> নতুন কর্মচারী যোগ করুন
+      </button>
+      {showForm && (
+        <form onSubmit={addStaff} className="bg-white border border-slate-200 rounded-xl p-4 mb-4 space-y-2 animate-fadeIn">
+          <input placeholder="कर्मचारীর নাম" value={form.name} onChange={e=>setForm({...form,name:e.target.value})} className="w-full border border-slate-300 rounded-lg px-2 py-2 text-sm" />
+          <input placeholder="ইউজারনেম" value={form.username} onChange={e=>setForm({...form,username:e.target.value})} className="w-full border border-slate-300 rounded-lg px-2 py-2 text-sm" />
+          <input type="password" placeholder="পাসওয়ার্ড" value={form.password} onChange={e=>setForm({...form,password:e.target.value})} className="w-full border border-slate-300 rounded-lg px-2 py-2 text-sm" />
+          {formErr && <p className="text-rose-600 text-xs">{formErr}</p>}
+          <button type="submit" className="w-full bg-teal-700 text-white rounded-lg py-2 text-sm font-medium">তৈরি করুন</button>
+        </form>
+      )}
+      {staffs.length === 0 ? <Empty text="এখনো কোনো কর্মচারী যোগ করা হয়নি" /> : (
+        <div className="space-y-2">
+          {staffs.map(s => {
+            const idLocked = !!(s.idNo && s.idNo.trim());
+            return (
+            <div key={s.id} className="bg-white border border-slate-200 rounded-xl p-3 shadow-sm">
+              <div className="flex justify-between items-center gap-2">
+                <button onClick={() => editingId === s.id ? cancelEdit() : openEdit(s)} className="flex items-center gap-2 text-left flex-1 min-w-0">
+                  {s.photo ? (
+                    <img src={s.photo} alt={s.name} className="w-9 h-9 rounded-full object-cover shrink-0" />
+                  ) : (
+                    <div className="bg-teal-100 text-teal-700 rounded-full p-2 shrink-0"><User size={16}/></div>
+                  )}
+                  <div className="truncate">
+                    <p className="text-sm font-medium text-slate-800 truncate">{s.name}</p>
+                    <p className="text-xs text-slate-400 truncate">@{s.username}</p>
+                  </div>
+                </button>
+                <button onClick={()=>toggleActive(s)} className={`text-xs font-semibold px-2.5 py-1 rounded-full shrink-0 ${s.isActive!==false ? "bg-teal-100 text-teal-700" : "bg-slate-100 text-slate-500"}`}>
+                  {s.isActive!==false ? "সক্রিয়" : "নিষ্ক্রিয়"}
+                </button>
+              </div>
+
+              {editingId === s.id && (
+                <div className="mt-3 pt-3 border-t border-slate-100 space-y-2 animate-fadeIn">
+                  <div className="bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 flex items-center justify-between gap-2">
+                    <span className="text-xs text-amber-800 shrink-0">বর্তমান পাসওয়ার্ড</span>
+                    <span className="text-sm font-mono font-semibold text-amber-900 break-all">{s.password}</span>
+                  </div>
+                  <input placeholder="নাম" value={editForm.name} onChange={e=>setEditForm({...editForm, name: e.target.value})} className="w-full border border-slate-300 rounded-lg px-2 py-2 text-sm" />
+                  <input placeholder="ইউজারনেম" value={editForm.username} onChange={e=>setEditForm({...editForm, username: e.target.value})} className="w-full border border-slate-300 rounded-lg px-2 py-2 text-sm" />
+                  <input type="password" placeholder="নতুন পাসওয়ার্ড (খালি রাখলে বদলাবে না)" value={editForm.password} onChange={e=>setEditForm({...editForm, password: e.target.value})} className="w-full border border-slate-300 rounded-lg px-2 py-2 text-sm" />
+                  <PersonalInfoFields form={editForm} setForm={setEditForm} idLocked={idLocked} />
+                  {editErr && <p className="text-rose-600 text-xs">{editErr}</p>}
+                  <div className="flex gap-2 pt-2">
+                    <button type="button" onClick={()=>saveEdit(s)} className="flex-1 bg-teal-700 text-white rounded-lg py-2 text-sm font-medium">সেভ করুন</button>
+                    <button type="button" onClick={cancelEdit} className="flex-1 bg-slate-100 text-slate-600 rounded-lg py-2 text-sm font-medium">বাতিল</button>
+                  </div>
+                </div>
+              )}
+            </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ==================== ADMIN DASHBOARD ====================
+function AdminDashboard({ currentUser, onLogout, users, persistUsers }) {
+  const [search, setSearch] = useState("");
+  const [editingId, setEditingId] = useState(null);
+  const [editForm, setEditForm] = useState({});
+  const [editErr, setEditErr] = useState("");
+
+  const owners = users.filter(u => u.role === "owner");
+  const staffs = users.filter(u => u.role === "staff");
+  const matches = (u) => (u.name || "").toLowerCase().includes(search.toLowerCase()) || (u.username || "").toLowerCase().includes(search.toLowerCase());
+
+  function openEdit(u) {
+    setEditingId(u.id);
+    setEditForm({ name: u.name, username: u.username, password: u.password || "", ...personalFieldsFrom(u) });
+    setEditErr("");
+  }
+  function cancelEdit() { setEditingId(null); setEditErr(""); }
+
+  function saveEdit(u) {
+    setEditErr("");
+    const newName = editForm.name.trim();
+    const newUsername = editForm.username.trim().toLowerCase();
+    const newPassword = editForm.password.trim();
+    if (!newName || !newUsername || !newPassword) {
+      setEditErr("নাম, ইউজারনেম ও পাসওয়ার্ড খালি রাখা যাবে না");
+      return;
+    }
+    const usernameTaken = users.some(x => x.id !== u.id && x.username === newUsername);
+    if (usernameTaken) { setEditErr("এই ইউজারনেম অন্য কেউ ব্যবহার করছে"); return; }
+    const updated = users.map(x => x.id !== u.id ? x : {
+      ...x, name: newName, username: newUsername, password: newPassword,
+      photo: editForm.photo, fatherName: editForm.fatherName, motherName: editForm.motherName,
+      dob: editForm.dob, address: editForm.address, mobile: editForm.mobile,
+      idNo: (editForm.idNo || "").trim(), nid: editForm.nid, spouseName: editForm.spouseName,
+    });
+    persistUsers(updated);
+    setEditingId(null);
+  }
+
+  function toggleActive(u) {
+    persistUsers(users.map(x => x.id === u.id ? { ...x, isActive: !x.isActive } : x));
+  }
+
+  function renderUser(u) {
+    return (
+      <div key={u.id} className="bg-white border border-slate-200 rounded-xl p-3 shadow-sm">
+        <div className="flex justify-between items-center gap-2">
+          <button onClick={() => editingId === u.id ? cancelEdit() : openEdit(u)} className="flex items-center gap-2 text-left flex-1 min-w-0">
+            {u.photo ? (
+              <img src={u.photo} alt={u.name} className="w-9 h-9 rounded-full object-cover shrink-0" />
+            ) : (
+              <div className="bg-amber-100 text-amber-700 rounded-full p-2 shrink-0"><User size={16}/></div>
+            )}
+            <div className="truncate">
+              <p className="text-sm font-medium text-slate-800 truncate">{u.name}</p>
+              <p className="text-xs text-slate-400 truncate">@{u.username} • {u.role === "owner" ? "মালিক" : "কর্মচারী"}</p>
+            </div>
+          </button>
+          <button onClick={()=>toggleActive(u)} className={`text-xs font-semibold px-2.5 py-1 rounded-full shrink-0 ${u.isActive!==false ? "bg-teal-100 text-teal-700" : "bg-slate-100 text-slate-500"}`}>
+            {u.isActive!==false ? "সक्रिय" : "নিষ্ক্রিয়"}
+          </button>
+        </div>
+
+        {editingId === u.id && (
+          <div className="mt-3 pt-3 border-t border-slate-100 space-y-2 animate-fadeIn">
+            <input placeholder="নাম" value={editForm.name} onChange={e=>setEditForm({...editForm, name: e.target.value})} className={fieldClass} />
+            <input placeholder="ইউজারনেম" value={editForm.username} onChange={e=>setEditForm({...editForm, username: e.target.value})} className={fieldClass} />
+            <input placeholder="পাসওয়ার্ড" value={editForm.password} onChange={e=>setEditForm({...editForm, password: e.target.value})} className={fieldClass} />
+            <PersonalInfoFields form={editForm} setForm={setEditForm} idLocked={false} />
+            {editErr && <p className="text-rose-600 text-xs">{editErr}</p>}
+            <div className="flex gap-2 pt-2">
+              <button type="button" onClick={()=>saveEdit(u)} className="flex-1 bg-teal-700 text-white rounded-lg py-2 text-sm font-medium">সেভ করুন</button>
+              <button type="button" onClick={cancelEdit} className="flex-1 bg-slate-100 text-slate-600 rounded-lg py-2 text-sm font-medium">বাতিল</button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-slate-50 pb-8">
+      <TopBar title="Admin" subtitle="সম্পূর্ণ নিয়ন্ত্রণ — সব ইউজার এডিট করা যাবে" onLogout={onLogout} />
+      <div className="p-4">
+        <div className="flex items-center gap-2 bg-white border border-slate-300 rounded-lg px-3 py-2 mb-4 shadow-sm">
+          <Search size={16} className="text-slate-400" />
+          <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="নাম/ইউজারনেম খুঁজুন..." className="flex-1 text-sm outline-none" />
+        </div>
+
+        <h3 className="font-semibold text-slate-700 text-sm mb-2">মালিক</h3>
+        {owners.filter(matches).length === 0 ? <Empty text="কোনো মালিক পাওয়া যায়নি" /> : (
+          <div className="space-y-2 mb-6">{owners.filter(matches).map(renderUser)}</div>
+        )}
+
+        <h3 className="font-semibold text-slate-700 text-sm mb-2">কর্মচারী</h3>
+        {staffs.filter(matches).length === 0 ? <Empty text="কোনো কর্মচারী পাওয়া যায়নি" /> : (
+          <div className="space-y-2">{staffs.filter(matches).map(renderUser)}</div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ReportsTab({ sales, staffs, isOwner, categories, mainInv, staffInv }) {
+  const [preset, setPreset] = useState("month");
+  const [from, setFrom] = useState(todayISO());
+  const [to, setTo] = useState(todayISO());
+  const [staffFilter, setStaffFilter] = useState("all");
+  const [categoryFilter, setCategoryFilter] = useState("all");
+  const [medSearch, setMedSearch] = useState("");
+
+  const { from: rFrom, to: rTo } = rangeFor(preset, from, to);
+
+  const medicineNameOptions = useMemo(() => {
+    const list = (mainInv || []).filter(m => categoryFilter === "all" || m.category === categoryFilter);
+    return Array.from(new Set(list.map(m => m.medicineName))).sort();
+  }, [mainInv, categoryFilter]);
+
+  const filtered = useMemo(() => (sales || []).filter(s => {
+    const inRange = s.date >= rFrom && s.date <= rTo;
+    const staffOk = !isOwner || staffFilter === "all" || s.staffId === staffFilter;
+    const medOk = !medSearch || (s.medicineName || "").toLowerCase().includes(medSearch.toLowerCase());
+    return inRange && staffOk && medOk;
+  }), [sales, rFrom, rTo, staffFilter, medSearch, isOwner]);
+
+  const totalQty = filtered.reduce((a,s)=>a+s.quantitySold,0);
+  const totalAmount = filtered.reduce((a,s)=>a+s.totalAmount,0);
+
+  const stockRows = useMemo(() => {
+    if (!isOwner || !staffInv) return [];
+    return staffInv
+      .filter(row => (staffFilter === "all" || row.staffId === staffFilter) && (categoryFilter === "all" || row.category === categoryFilter))
+      .map(row => ({ ...row, staffName: (staffs.find(s => s.id === row.staffId) || {}).name || "অজানা" }))
+      .sort((a,b) => daysUntil(a.expiryDate) - daysUntil(b.expiryDate));
+  }, [isOwner, staffInv, staffFilter, categoryFilter, staffs]);
+
+  return (
+    <div>
+      <DateRangeFilter preset={preset} setPreset={setPreset} from={from} setFrom={setFrom} to={to} setTo={setTo} />
+      {isOwner && (
+        <select value={staffFilter} onChange={e=>setStaffFilter(e.target.value)} className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm mb-2 bg-white">
+          <option value="all">সব কর্মচারী</option>
+          {staffs.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+        </select>
+      )}
+      {categories && categories.length > 0 && (
+        <select value={categoryFilter} onChange={e=>{ setCategoryFilter(e.target.value); setMedSearch(""); }} className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm mb-2 bg-white">
+          <option value="all">সব ক্যাটাগরি</option>
+          {categories.map(c => <option key={c} value={c}>{c}</option>)}
+        </select>
+      )}
+      <div className="flex items-center gap-2 bg-white border border-slate-300 rounded-lg px-3 py-2 mb-3 shadow-sm">
+        <Search size={16} className="text-slate-400" />
+        <input value={medSearch} onChange={e=>setMedSearch(e.target.value)} list="report-medicine-options" placeholder="ওষুধ বাছুন বা লিখে খুঁজুন..." className="flex-1 text-sm outline-none" />
+        <datalist id="report-medicine-options">
+          {medicineNameOptions.map(name => <option key={name} value={name} />)}
+        </datalist>
+      </div>
+
+      <div className="grid grid-cols-2 gap-2 mb-4">
+        <div className="bg-teal-700 text-white rounded-xl p-3 shadow-sm">
+          <p className="text-xs text-teal-100">মোট বিক্রি (পিস)</p>
+          <p className="text-xl font-bold">{totalQty}</p>
+        </div>
+        <div className="bg-amber-500 text-white rounded-xl p-3 shadow-sm">
+          <p className="text-xs text-amber-50">মোট টাকা</p>
+          <p className="text-xl font-bold">{money(totalAmount)}</p>
+        </div>
+      </div>
+
+      {filtered.length === 0 ? <Empty text="এই সময়ে কোনো বিক্রি নেই" /> : (
+        <div className="space-y-2">
+          {filtered.slice().reverse().slice(0,50).map(s => (
+            <div key={s.id} className="bg-white border border-slate-200 rounded-xl p-3 flex justify-between items-center shadow-sm">
+              <div>
+                <p className="text-sm font-medium text-slate-800">{s.medicineName}</p>
+                <p className="text-xs text-slate-400">{s.staffName} • {s.date}</p>
+              </div>
+              <div className="text-right ml-2">
+                <p className="text-sm font-semibold text-teal-700">{money(s.totalAmount)}</p>
+                <p className="text-xs text-slate-400 whitespace-nowrap">{s.quantitySold} পিস</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {isOwner && (
+        <>
+          <h3 className="font-semibold text-slate-700 text-sm mt-6 mb-2">কর্মচারীদের বর্তমান স্টক</h3>
+          {stockRows.length === 0 ? <Empty text="কোনো স্টক পাওয়া যায়নি" /> : (
+            <div className="space-y-2">
+              {stockRows.map(row => (
+                <div key={row.id} className="bg-white border border-slate-200 rounded-xl p-3 shadow-sm">
+                  <div className="flex justify-between items-start gap-2">
+                    <div>
+                      <p className="text-sm font-medium text-slate-800">{row.medicineName}</p>
+                      <p className="text-xs text-slate-400">{row.staffName}</p>
+                      {row.category && <span className="inline-block mt-1 bg-teal-50 text-teal-700 text-[10px] px-2 py-0.5 rounded-full">{row.category}</span>}
+                    </div>
+                    <ExpiryBadge expiryDate={row.expiryDate} />
+                  </div>
+                  <p className="text-xs text-slate-600 mt-2 border-t border-slate-50 pt-2">স্টক: <b>{row.quantity}</b></p>
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+// ==================== STAFF DASHBOARD ====================
+function StaffDashboard(props) {
+  const { currentUser, setCurrentUser, onLogout, users, persistUsers, mainInv, staffInv, persistStaffInv, requests, persistRequests, sales, persistSales, categories } = props;
+  const [tab, setTab] = useState("inventory");
+  const myInv = staffInv.filter(s => s.staffId === currentUser.id);
+  const mySales = sales.filter(s => s.staffId === currentUser.id);
+
+  const tabs = [
+    { key: "inventory", label: "আমার স্টক", icon: Package },
+    { key: "request", label: "অনুরোধ", icon: ArrowDownCircle },
+    { key: "sell", label: "বিক্রি", icon: ArrowUpCircle },
+    { key: "reports", label: "রিপোর্ট", icon: BarChart3 },
+    { key: "profile", label: "প্রোফাইল", icon: User },
+  ];
+
+  return (
+    <div className="min-h-screen bg-slate-50 pb-8">
+      <TopBar title={`স্বাগতম, ${currentUser.name}`} subtitle="কর্মচারী ড্যাশবোর্ড" onLogout={onLogout} />
+      <TabBar tabs={tabs} active={tab} setActive={setTab} />
+      <div className="p-4">
+        {tab === "inventory" && <StaffInventoryTab myInv={myInv} categories={categories} />}
+        {tab === "request" && <StockRequestTab currentUser={currentUser} mainInv={mainInv} requests={requests} persistRequests={persistRequests} categories={categories} />}
+        {tab === "sell" && <SellTab currentUser={currentUser} myInv={myInv} staffInv={staffInv} persistStaffInv={persistStaffInv} sales={sales} persistSales={persistSales} categories={categories} />}
+        {tab === "reports" && <ReportsTab sales={mySales} staffs={[]} isOwner={false} categories={categories} mainInv={mainInv} />}
+        {tab === "profile" && <SelfProfileTab currentUser={currentUser} setCurrentUser={setCurrentUser} users={users} persistUsers={persistUsers} roleLabel="কর্মচারী" />}
+      </div>
+    </div>
+  );
+}
+
+function InfoRow({ label, value }) {
+  return (
+    <div className="flex justify-between items-start py-1.5 border-b border-slate-50 last:border-0 gap-2">
+      <span className="text-xs text-slate-400 shrink-0 w-24">{label}</span>
+      <span className="text-sm text-slate-700 text-right break-words flex-1">{value || "—"}</span>
+    </div>
+  );
+}
+
+function SelfProfileTab({ currentUser, setCurrentUser, users, persistUsers, roleLabel }) {
+  const [oldPw, setOldPw] = useState("");
+  const [newPw, setNewPw] = useState("");
+  const [confirmPw, setConfirmPw] = useState("");
+  const [pwMsg, setPwMsg] = useState("");
+  const [pwMsgType, setPwMsgType] = useState("error");
+
+  function changePassword(e) {
+    if (e && e.preventDefault) e.preventDefault();
+    setPwMsg("");
+    if (!oldPw || !newPw || !confirmPw) { setPwMsg("সবগুলো ঘর পূরণ করুন"); setPwMsgType("error"); return; }
+    if (oldPw !== currentUser.password) { setPwMsg("বর্তমান পাসওয়ার্ড ভুল"); setPwMsgType("error"); return; }
+    if (newPw !== confirmPw) { setPwMsg("নতুন পাসওয়ার্ড দুইবার একই দিতে হবে"); setPwMsgType("error"); return; }
+    if (newPw.length < 4) { setPwMsg("পাসওয়ার্ড অন্তত ৪ অক্ষরের হতে হবে"); setPwMsgType("error"); return; }
+    const updated = { ...currentUser, password: newPw };
+    persistUsers(users.map(u => u.id === currentUser.id ? updated : u));
+    setCurrentUser(updated);
+    setOldPw(""); setNewPw(""); setConfirmPw("");
+    setPwMsg("পাসওয়ার্ড সফলভাবে পরিবর্তন হয়েছে ✓"); setPwMsgType("success");
+  }
+
+  return (
+    <div>
+      <div className="bg-white border border-slate-200 rounded-xl p-4 mb-4 shadow-sm">
+        <h3 className="font-semibold text-slate-700 text-sm mb-2">{roleLabel} প্রোফাইল</h3>
+        <div className="flex items-center gap-3 mb-3">
+          {currentUser.photo ? (
+            <img src={currentUser.photo} alt={currentUser.name} className="w-16 h-16 rounded-full object-cover border border-slate-200" />
+          ) : (
+            <div className="w-16 h-16 rounded-full bg-slate-100 flex items-center justify-center text-slate-400">
+              <User size={24} />
+            </div>
+          )}
+          <div>
+            <p className="font-semibold text-slate-800">{currentUser.name}</p>
+            <p className="text-xs text-slate-400">@{currentUser.username}</p>
+          </div>
+        </div>
+        <InfoRow label="পিতার নাম" value={currentUser.fatherName} />
+        <InfoRow label="মাতার নাম" value={currentUser.motherName} />
+        <InfoRow label="জন্ম তারিখ" value={currentUser.dob} />
+        <InfoRow label="ঠিকানা" value={currentUser.address} />
+        <InfoRow label="মোবাইল নাম্বার" value={currentUser.mobile} />
+        <InfoRow label="আইডি নং" value={currentUser.idNo} />
+        <InfoRow label="NID নাম্বার" value={currentUser.nid} />
+        <InfoRow label="স্বামী/স্ত্রীর নাম" value={currentUser.spouseName} />
+        <p className="text-[11px] text-slate-400 mt-2">এই তথ্যগুলো শুধুমাত্র Admin পরিবর্তন করতে পারবে।</p>
+      </div>
+
+      <form onSubmit={changePassword} className="bg-white border border-slate-200 rounded-xl p-4 space-y-2 shadow-sm">
+        <h3 className="font-semibold text-slate-700 text-sm mb-1">পাসওয়ার্ড পরিবর্তন করুন</h3>
+        <input type="password" placeholder="বর্তমান পাসওয়ার্ড" value={oldPw} onChange={e=>setOldPw(e.target.value)} className={fieldClass} />
+        <input type="password" placeholder="নতুন পাসওয়ার্ড" value={newPw} onChange={e=>setNewPw(e.target.value)} className={fieldClass} />
+        <input type="password" placeholder="নতুন পাসওয়ার্ড আবার লিখুন" value={confirmPw} onChange={e=>setConfirmPw(e.target.value)} className={fieldClass} />
+        {pwMsg && <p className={`text-xs ${pwMsgType === "success" ? "text-teal-700" : "text-rose-600"}`}>{pwMsg}</p>}
+        <button type="submit" className="w-full bg-teal-700 text-white rounded-lg py-2 text-sm font-medium">পাসওয়ার্ড আপডেট করুন</button>
+      </form>
+      <p className="text-xs text-slate-400 mt-3">নতুন পাসওয়ার্ড দিলে তা সাথে সাথে কেন্দ্রীয় ডেটাবেজেও সংরক্ষিত হয়ে যাবে।</p>
+    </div>
+  );
+}
+
+function StaffInventoryTab({ myInv, categories }) {
+  const [search, setSearch] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("all");
+  const filtered = myInv.filter(m =>
+    (m.medicineName || "").toLowerCase().includes(search.toLowerCase()) &&
+    (categoryFilter === "all" || m.category === categoryFilter)
+  );
+  return (
+    <div>
+      <div className="flex items-center gap-2 bg-white border border-slate-300 rounded-lg px-3 py-2 mb-2 shadow-sm">
+        <Search size={16} className="text-slate-400" />
+        <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="আমার স্টকে খুঁজুন..." className="flex-1 text-sm outline-none" />
+      </div>
+      {categories && categories.length > 0 && (
+        <select value={categoryFilter} onChange={e=>setCategoryFilter(e.target.value)} className="w-full border border-slate-300 rounded-lg px-2 py-2 text-sm bg-white mb-3">
+          <option value="all">সব ক্যাটাগরি</option>
+          {categories.map(c => <option key={c} value={c}>{c}</option>)}
+        </select>
+      )}
+      {filtered.length === 0 ? <Empty text="আপনার স্টকে কোনো ওষুধ নেই। 'অনুরোধ' ট্যাব থেকে চাইতে পারেন।" /> : (
+        <div className="space-y-2">
+          {filtered.map(m => (
+            <div key={m.id} className="bg-white border border-slate-200 rounded-xl p-3 shadow-sm">
+              <div className="flex justify-between items-start gap-2">
+                <div>
+                  <p className="font-semibold text-slate-800 text-sm">{m.medicineName}</p>
+                  <p className="text-xs text-slate-500">{m.genericName} • {m.companyName}</p>
+                  {m.category && <span className="inline-block mt-1 bg-teal-50 text-teal-700 text-[10px] px-2 py-0.5 rounded-full">{m.category}</span>}
+                </div>
+                <ExpiryBadge expiryDate={m.expiryDate} />
+              </div>
+              <div className="flex justify-between items-center mt-2 text-xs text-slate-600 border-t border-slate-50 pt-2">
+                <span>স্টক: <b>{m.quantity}</b></span>
+                <span>মূল্য: <b>{money(m.sellingPrice)}</b></span>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function StockRequestTab({ currentUser, mainInv, requests, persistRequests, categories }) {
+  const [category, setCategory] = useState("all");
+  const [medicineId, setMedicineId] = useState("");
+  const [qty, setQty] = useState("");
+  const [formErr, setFormErr] = useState("");
+  const myRequests = requests.filter(r => r.staffId === currentUser.id).sort((a,b)=>new Date(b.requestedAt)-new Date(a.requestedAt));
+  const medicineOptions = mainInv.filter(m => category === "all" || m.category === category);
+  const selectedMed = mainInv.find(m => m.id === medicineId);
+
+  function validateStockQuantity(medicineObj, value) {
+    if (medicineObj && value && Number(value) > medicineObj.quantity) {
+      setFormErr(`মূল স্টকে এই মুহূর্তে মাত্র ${medicineObj.quantity} ${medicineObj.unit || "পিস"} আছে — এর বেশি চাহিদা দেওয়া যাবে না`);
+    } else {
+      setFormErr("");
+    }
+  }
+
+  function handleMedicineChange(id) {
+    setMedicineId(id);
+    const targetMed = mainInv.find(m => m.id === id);
+    validateStockQuantity(targetMed, qty);
+  }
+
+  function handleQtyChange(val) {
+    setQty(val);
+    validateStockQuantity(selectedMed, val);
+  }
+
+  function submit(e) {
+    if (e && e.preventDefault) e.preventDefault();
+    setFormErr("");
+    const med = mainInv.find(m => m.id === medicineId);
+    if (!med || !qty) {
+      setFormErr("ওষুধ ও পরিমাণ নির্বাচন করুন");
+      return;
+    }
+    if (Number(qty) <= 0) {
+      setFormErr("পরিমাণ অবশ্যই ০ থেকে বড় হতে হবে");
+      return;
+    }
+    if (Number(qty) > med.quantity) {
+      setFormErr(`মূল স্টকে এই মুহূর্তে মাত্র ${med.quantity} ${med.unit || "পিস"} আছে — এর বেশি চাহিদা দেওয়া যাবে না`);
+      return;
+    }
+    const req = { id: uid(), staffId: currentUser.id, staffName: currentUser.name, medicineId: med.id, medicineName: med.medicineName, category: med.category || "", requestedQty: Number(qty), status: "pending", requestedAt: new Date().toISOString() };
+    persistRequests([req, ...requests]);
+    setMedicineId(""); setQty("");
+  }
+
+  return (
+    <div>
+      <form onSubmit={submit} className="bg-white border border-slate-200 rounded-xl p-4 mb-4 space-y-2 shadow-sm">
+        <h3 className="font-semibold text-slate-700 text-sm mb-1">স্টক অনুরোধ পাঠান</h3>
+        {categories && categories.length > 0 && (
+          <select value={category} onChange={e=>{ setCategory(e.target.value); handleMedicineChange(""); }} className="w-full border border-slate-300 rounded-lg px-2 py-2 text-sm bg-white">
+            <option value="all">সব ক্যাটাগরি</option>
+            {categories.map(c => <option key={c} value={c}>{c}</option>)}
+          </select>
+        )}
+        <select value={medicineId} onChange={e=>handleMedicineChange(e.target.value)} className="w-full border border-slate-300 rounded-lg px-2 py-2 text-sm bg-white">
+          <option value="">ওষুধ নির্বাচন করুন</option>
+          {medicineOptions.map(m => <option key={m.id} value={m.id}>{m.medicineName} (মূল স্টকে: {m.quantity})</option>)}
+        </select>
+        <input type="number" min="1" placeholder="পরিমাণ" value={qty} onChange={e=>handleQtyChange(e.target.value)} className="w-full border border-slate-300 rounded-lg px-2 py-2 text-sm" />
+        {formErr && <p className="text-rose-600 text-xs">{formErr}</p>}
+        <button type="submit" className="w-full bg-teal-700 text-white rounded-lg py-2 text-sm font-medium">অনুরোধ পাঠান</button>
+      </form>
+
+      <h3 className="font-semibold text-slate-700 text-sm mb-2">আমার অনুরোধসমূহ</h3>
+      {myRequests.length === 0 ? <Empty text="কোনো অনুরোধ পাঠানো হয়নি" /> : (
+        <div className="space-y-2">
+          {myRequests.map(r => (
+            <div key={r.id} className="bg-white border border-slate-200 rounded-xl p-3 flex justify-between items-center shadow-sm">
+              <div>
+                <p className="text-sm font-medium text-slate-800">{r.medicineName} × {r.requestedQty}</p>
+                {r.category && <span className="inline-block mt-1 mb-0.5 bg-teal-50 text-teal-700 text-[10px] px-2 py-0.5 rounded-full">{r.category}</span>}
+                <p className="text-xs text-slate-400">{new Date(r.requestedAt).toLocaleDateString("bn-BD")}</p>
+              </div>
+              <span className={`text-xs font-semibold px-2 py-1 rounded-full shrink-0 ${
+                r.status==="approved" ? "bg-teal-100 text-teal-700" : r.status==="rejected" ? "bg-rose-100 text-rose-700" : "bg-amber-100 text-amber-700"
+              }`}>
+                {r.status==="approved" ? "অনুমোদিত" : r.status==="rejected" ? "বাতিল" : "অপেক্ষমাণ"}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SellTab({ currentUser, myInv, staffInv, persistStaffInv, sales, persistSales, categories }) {
+  const [category, setCategory] = useState("all");
+  const [medicineRowId, setMedicineRowId] = useState("");
+  const [qty, setQty] = useState("");
+  const [formErr, setFormErr] = useState("");
+  const recent = sales.filter(s => s.staffId === currentUser.id).sort((a,b)=>new Date(b.soldAt)-new Date(a.soldAt)).slice(0,15);
+  const medicineOptions = myInv.filter(m => category === "all" || m.category === category);
+
+  function submit(e) {
+    if (e && e.preventDefault) e.preventDefault();
+    setFormErr("");
+    const row = myInv.find(m => m.id === medicineRowId);
+    if (!row || !qty) {
+      setFormErr("ওষুধ ও পরিমাণ নির্বাচন করুন");
+      return;
+    }
+    const soldQty = Number(qty);
+    if (soldQty <= 0) { setFormErr("বিক্রির পরিমাণ অবশ্যই ০ থেকে বড় হতে হবে।"); return; }
+    if (soldQty > row.quantity) { setFormErr("আপনার স্টকে এত পরিমাণ নেই।"); return; }
+
+    const newStaffInv = staffInv.map(s => s.id === row.id ? { ...s, quantity: s.quantity - soldQty } : s);
+    persistStaffInv(newStaffInv);
+
+    const saleEntry = {
+      id: uid(), staffId: currentUser.id, staffName: currentUser.name, medicineId: row.medicineId,
+      medicineName: row.medicineName, genericName: row.genericName, companyName: row.companyName,
+      category: row.category || "", 
+      quantitySold: soldQty, unitPrice: row.sellingPrice, totalAmount: soldQty * row.sellingPrice,
+      soldAt: new Date().toISOString(), date: todayISO(),
+    };
+    persistSales([saleEntry, ...sales]);
+    setMedicineRowId(""); setQty("");
+  }
+
+  return (
+    <div>
+      <form onSubmit={submit} className="bg-white border border-slate-200 rounded-xl p-4 mb-4 space-y-2 shadow-sm">
+        <h3 className="font-semibold text-slate-700 text-sm mb-1">বিক্রি এন্ট্রি করুন</h3>
+        {categories && categories.length > 0 && (
+          <select value={category} onChange={e=>{ setCategory(e.target.value); setMedicineRowId(""); }} className="w-full border border-slate-300 rounded-lg px-2 py-2 text-sm bg-white">
+            <option value="all">সব ক্যাটাগরি</option>
+            {categories.map(c => <option key={c} value={c}>{c}</option>)}
+          </select>
+        )}
+        <select value={medicineRowId} onChange={e=>setMedicineRowId(e.target.value)} className="w-full border border-slate-300 rounded-lg px-2 py-2 text-sm bg-white">
+          <option value="">ওষুধ নির্বাচন করুন</option>
+          {medicineOptions.map(m => <option key={m.id} value={m.id}>{m.medicineName} (স্টকে: {m.quantity})</option>)}
+        </select>
+        <input type="number" min="1" placeholder="বিক্রয় পরিমাণ" value={qty} onChange={e=>setQty(e.target.value)} className="w-full border border-slate-300 rounded-lg px-2 py-2 text-sm" />
+        {formErr && <p className="text-rose-600 text-xs">{formErr}</p>}
+        <button type="submit" className="w-full bg-teal-700 text-white rounded-lg py-2 text-sm font-medium">বিক্রি নিশ্চিত করুন</button>
+      </form>
+
+      <h3 className="font-semibold text-slate-700 text-sm mb-2">সাম্প্রতিক বিক্রি</h3>
+      {recent.length === 0 ? <Empty text="এখনো কোনো বিক্রি হয়নি" /> : (
+        <div className="space-y-2">
+          {recent.map(s => (
+            <div key={s.id} className="bg-white border border-slate-200 rounded-xl p-3 flex justify-between items-center shadow-sm">
+              <div>
+                <p className="text-sm font-medium text-slate-800">{s.medicineName} × {s.quantitySold}</p>
+                <p className="text-xs text-slate-400">{new Date(s.soldAt).toLocaleString("bn-BD")}</p>
+              </div>
+              <p className="text-sm font-semibold text-teal-700 ml-2 shrink-0">{money(s.totalAmount)}</p>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
