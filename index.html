@@ -24,6 +24,7 @@ async function saveCollection(key, arr) {
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const todayISO = () => new Date().toISOString().slice(0, 10);
 const daysUntil = (dateStr) => {
+  if (!dateStr) return 0;
   const d1 = new Date(todayISO());
   const d2 = new Date(dateStr);
   return Math.ceil((d2 - d1) / (1000 * 60 * 60 * 24));
@@ -80,7 +81,7 @@ class ErrorBoundary extends React.Component {
   }
 }
 
-// ---------- global error catcher (visible without devtools) ----------
+// ---------- global error catcher ----------
 function useGlobalErrorCatcher() {
   const [err, setErr] = useState(null);
   useEffect(() => {
@@ -125,7 +126,7 @@ export default function PharmacyApp() {
     if (typeof window.storage === "undefined") {
       setGlobalErr("window.storage পাওয়া যায়নি — এই পরিবেশে ডেটা সেভ ফিচার সাপোর্ট করছে না।");
     }
-  }, []);
+  }, [setGlobalErr]);
 
   useEffect(() => {
     (async () => {
@@ -295,7 +296,7 @@ function AuthScreen({ users, persistUsers, onLogin }) {
                 <input value={password} onChange={(e) => setPassword(e.target.value)} type="password" placeholder="পাসওয়ার্ড"
                   className="w-full border border-slate-300 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600" />
                 {err && <p className="text-rose-600 text-sm">{err}</p>}
-                <button type="button" disabled={busy} onClick={handleSetupOwner} className="w-full bg-teal-700 hover:bg-teal-800 text-white rounded-lg py-2.5 font-medium text-sm flex items-center justify-center gap-2">
+                <button type="submit" disabled={busy} className="w-full bg-teal-700 hover:bg-teal-800 text-white rounded-lg py-2.5 font-medium text-sm flex items-center justify-center gap-2">
                   {busy && <Loader2 className="animate-spin" size={16} />} Owner অ্যাকাউন্ট তৈরি করুন
                 </button>
               </form>
@@ -310,7 +311,7 @@ function AuthScreen({ users, persistUsers, onLogin }) {
                 <input value={password} onChange={(e) => setPassword(e.target.value)} type="password" placeholder="পাসওয়ার্ড"
                   className="w-full border border-slate-300 rounded-lg px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600" />
                 {err && <p className="text-rose-600 text-sm">{err}</p>}
-                <button type="button" onClick={handleLogin} className="w-full bg-teal-700 hover:bg-teal-800 text-white rounded-lg py-2.5 font-medium text-sm">
+                <button type="submit" className="w-full bg-teal-700 hover:bg-teal-800 text-white rounded-lg py-2.5 font-medium text-sm">
                   প্রবেশ করুন
                 </button>
               </form>
@@ -357,9 +358,9 @@ function TabBar({ tabs, active, setActive }) {
 }
 function ExpiryBadge({ expiryDate }) {
   const d = daysUntil(expiryDate);
-  if (d < 0) return <span className="text-[11px] font-semibold bg-rose-600 text-white px-2 py-0.5 rounded-full">মেয়াদ শেষ</span>;
-  if (d <= 30) return <span className="flex items-center gap-1 text-[11px] font-semibold bg-rose-100 text-rose-700 px-2 py-0.5 rounded-full"><AlertTriangle size={11}/> {d} দিন বাকি</span>;
-  return <span className="text-[11px] text-slate-400">মেয়াদ: {expiryDate}</span>;
+  if (d < 0) return <span className="text-[11px] font-semibold bg-rose-600 text-white px-2 py-0.5 rounded-full whitespace-nowrap">মেয়াদ শেষ</span>;
+  if (d <= 30) return <span className="flex items-center gap-1 text-[11px] font-semibold bg-rose-100 text-rose-700 px-2 py-0.5 rounded-full whitespace-nowrap"><AlertTriangle size={11}/> {d} দিন বাকি</span>;
+  return <span className="text-[11px] text-slate-400 whitespace-nowrap">মেয়াদ: {expiryDate}</span>;
 }
 function Empty({ text }) {
   return <div className="text-center text-slate-400 text-sm py-10">{text}</div>;
@@ -440,13 +441,13 @@ function DateRangeFilter({ preset, setPreset, from, setFrom, to, setTo }) {
       <div className="flex gap-2 flex-wrap mb-2">
         {[["week","এই সপ্তাহ"],["month","এই মাস"],["year","এই বছর"],["custom","কাস্টম"]].map(([k,l]) => (
           <button key={k} onClick={() => setPreset(k)}
-            className={`text-xs px-3 py-1.5 rounded-full font-medium ${preset===k ? "bg-teal-700 text-white" : "bg-slate-100 text-slate-600"}`}>
+            className={`text-xs px-3 py-1.5 rounded-full font-medium transition ${preset===k ? "bg-teal-700 text-white" : "bg-slate-100 text-slate-600"}`}>
             {l}
           </button>
         ))}
       </div>
       {preset === "custom" && (
-        <div className="flex gap-2">
+        <div className="flex gap-2 animate-fadeIn">
           <input type="date" value={from} onChange={(e)=>setFrom(e.target.value)} className="flex-1 border border-slate-300 rounded-lg px-2 py-1.5 text-xs" />
           <input type="date" value={to} onChange={(e)=>setTo(e.target.value)} className="flex-1 border border-slate-300 rounded-lg px-2 py-1.5 text-xs" />
         </div>
@@ -479,7 +480,7 @@ function OwnerDashboard(props) {
   const tabs = [
     { key: "inventory", label: "মূল স্টক", icon: Package },
     { key: "requests", label: `অনুরোধ${pendingCount ? ` (${pendingCount})` : ""}`, icon: ClipboardList },
-    { key: "staff", label: "কর্মচারী", icon: Users },
+    { key: "staff", label: "कर्मचारी", icon: Users },
     { key: "reports", label: "রিপোর্ট", icon: BarChart3 },
     { key: "profile", label: "প্রোফাইল", icon: User },
   ];
@@ -541,7 +542,7 @@ function MainInventoryTab({ mainInv, persistMain, categories, persistCategories 
   }
 
   const filtered = mainInv.filter((m) => {
-    const matchesSearch = m.medicineName.toLowerCase().includes(search.toLowerCase()) ||
+    const matchesSearch = (m.medicineName || "").toLowerCase().includes(search.toLowerCase()) ||
       (m.genericName||"").toLowerCase().includes(search.toLowerCase());
     const matchesCategory = categoryFilter === "all" || m.category === categoryFilter;
     return matchesSearch && matchesCategory;
@@ -554,7 +555,7 @@ function MainInventoryTab({ mainInv, persistMain, categories, persistCategories 
           <Search size={16} className="text-slate-400" />
           <input value={search} onChange={(e)=>setSearch(e.target.value)} placeholder="ওষুধ খুঁজুন..." className="flex-1 text-sm outline-none" />
         </div>
-        <button onClick={()=>setShowForm(!showForm)} className="bg-teal-700 text-white rounded-lg px-3 flex items-center gap-1 text-sm font-medium">
+        <button onClick={()=>setShowForm(!showForm)} className="bg-teal-700 text-white rounded-lg px-3 flex items-center gap-1 text-sm font-medium shrink-0">
           <Plus size={16}/> যোগ
         </button>
       </div>
@@ -564,7 +565,7 @@ function MainInventoryTab({ mainInv, persistMain, categories, persistCategories 
           <option value="all">সব ক্যাটাগরি</option>
           {categories.map(c => <option key={c} value={c}>{c}</option>)}
         </select>
-        <button onClick={()=>setShowCatManager(!showCatManager)} className="bg-slate-100 text-slate-600 rounded-lg px-3 text-xs font-medium whitespace-nowrap">
+        <button onClick={()=>setShowCatManager(!showCatManager)} className="bg-slate-100 text-slate-600 rounded-lg px-3 text-xs font-medium whitespace-nowrap shrink-0">
           ক্যাটাগরি ম্যানেজ
         </button>
       </div>
@@ -572,10 +573,10 @@ function MainInventoryTab({ mainInv, persistMain, categories, persistCategories 
       {showCatManager && (
         <div className="bg-white border border-slate-200 rounded-xl p-4 mb-4">
           <h3 className="font-semibold text-slate-700 text-sm mb-2">ক্যাটাগরি তৈরি করুন</h3>
-          <div className="flex gap-2 mb-2">
+          <form onSubmit={addCategory} className="flex gap-2 mb-2">
             <input value={newCat} onChange={e=>setNewCat(e.target.value)} placeholder="নতুন ক্যাটাগরির নাম" className="flex-1 border border-slate-300 rounded-lg px-2 py-2 text-sm" />
-            <button type="button" onClick={addCategory} className="bg-teal-700 text-white rounded-lg px-3 text-sm font-medium">যোগ</button>
-          </div>
+            <button type="submit" className="bg-teal-700 text-white rounded-lg px-3 text-sm font-medium">যোগ</button>
+          </form>
           {catErr && <p className="text-rose-600 text-xs mb-2">{catErr}</p>}
           {categories.length === 0 ? (
             <p className="text-xs text-slate-400">কোনো ক্যাটাগরি তৈরি করা হয়নি</p>
@@ -584,7 +585,7 @@ function MainInventoryTab({ mainInv, persistMain, categories, persistCategories 
               {categories.map(c => (
                 <span key={c} className="flex items-center gap-1 bg-teal-50 text-teal-700 text-xs px-2.5 py-1 rounded-full">
                   {c}
-                  <button onClick={()=>deleteCategory(c)} className="text-teal-500 hover:text-rose-600"><X size={12}/></button>
+                  <button type="button" onClick={()=>deleteCategory(c)} className="text-teal-500 hover:text-rose-600"><X size={12}/></button>
                 </span>
               ))}
             </div>
@@ -593,10 +594,10 @@ function MainInventoryTab({ mainInv, persistMain, categories, persistCategories 
       )}
 
       {showForm && (
-        <div className="bg-white border border-slate-200 rounded-xl p-4 mb-4 space-y-2">
+        <form onSubmit={addMedicine} className="bg-white border border-slate-200 rounded-xl p-4 mb-4 space-y-2">
           <div className="grid grid-cols-2 gap-2">
             <input placeholder="ওষুধের নাম*" value={form.medicineName} onChange={e=>setForm({...form, medicineName:e.target.value})} className="border border-slate-300 rounded-lg px-2 py-2 text-sm col-span-2" />
-            <select value={form.category} onChange={e=>setForm({...form, category:e.target.value})} className="border border-slate-300 rounded-lg px-2 py-2 text-sm col-span-2">
+            <select value={form.category} onChange={e=>setForm({...form, category:e.target.value})} className="border border-slate-300 rounded-lg px-2 py-2 text-sm col-span-2 bg-white">
               <option value="">ক্যাটাগরি নির্বাচন করুন (ঐচ্ছিক)</option>
               {categories.map(c => <option key={c} value={c}>{c}</option>)}
             </select>
@@ -610,15 +611,15 @@ function MainInventoryTab({ mainInv, persistMain, categories, persistCategories 
             <input type="number" placeholder="বিক্রয় মূল্য" value={form.sellingPrice} onChange={e=>setForm({...form, sellingPrice:e.target.value})} className="border border-slate-300 rounded-lg px-2 py-2 text-sm" />
           </div>
           {formErr && <p className="text-rose-600 text-xs">{formErr}</p>}
-          <button type="button" onClick={addMedicine} className="w-full bg-teal-700 text-white rounded-lg py-2 text-sm font-medium">স্টকে যোগ করুন</button>
-        </div>
+          <button type="submit" className="w-full bg-teal-700 text-white rounded-lg py-2 text-sm font-medium">স্টকে যোগ করুন</button>
+        </form>
       )}
 
       {filtered.length === 0 ? <Empty text="কোনো ওষুধ পাওয়া যায়নি। উপরে থেকে যোগ করুন।" /> : (
         <div className="space-y-2">
           {filtered.map((m) => (
-            <div key={m.id} className="bg-white border border-slate-200 rounded-xl p-3">
-              <div className="flex justify-between items-start">
+            <div key={m.id} className="bg-white border border-slate-200 rounded-xl p-3 shadow-sm">
+              <div className="flex justify-between items-start gap-2">
                 <div>
                   <p className="font-semibold text-slate-800 text-sm">{m.medicineName}</p>
                   <p className="text-xs text-slate-500">{m.genericName} • {m.companyName}</p>
@@ -626,12 +627,11 @@ function MainInventoryTab({ mainInv, persistMain, categories, persistCategories 
                 </div>
                 <ExpiryBadge expiryDate={m.expiryDate} />
               </div>
-              <div className="flex justify-between items-center mt-2 text-xs text-slate-600">
-                <span>স্টক: <b>{m.quantity} {m.unit}</b></span>
+              <div className="flex justify-between items-center mt-2 text-xs text-slate-600 border-t border-slate-50 pt-2">
+                <span>স্টক: <b>{m.quantity} {m.unit || 'pcs'}</b></span>
                 <span>বিক্রয় মূল্য: <b>{money(m.sellingPrice)}</b></span>
               </div>
             </div>
-
           ))}
         </div>
       )}
@@ -650,7 +650,7 @@ function RequestsTab({ requests, persistRequests, mainInv, persistMain, staffInv
     }
     const medIdx = mainInv.findIndex(m => m.id === req.medicineId);
     if (medIdx === -1 || mainInv[medIdx].quantity < req.requestedQty) {
-      alert("মূল স্টকে পর্যাপ্ত পরিমাণ নেই।");
+      alert("मूल স্টকে পর্যাপ্ত পরিমাণ নেই।");
       return;
     }
     const med = mainInv[medIdx];
@@ -680,7 +680,7 @@ function RequestsTab({ requests, persistRequests, mainInv, persistMain, staffInv
       {pending.length === 0 ? <Empty text="কোনো অপেক্ষমাণ অনুরোধ নেই" /> : (
         <div className="space-y-2 mb-6">
           {pending.map(r => (
-            <div key={r.id} className="bg-white border border-slate-200 rounded-xl p-3">
+            <div key={r.id} className="bg-white border border-slate-200 rounded-xl p-3 shadow-sm">
               <p className="font-semibold text-slate-800 text-sm">{r.medicineName}</p>
               {r.category && <span className="inline-block mt-1 mb-1 bg-teal-50 text-teal-700 text-[10px] px-2 py-0.5 rounded-full">{r.category}</span>}
               <p className="text-xs text-slate-500 mb-2">{r.staffName} • পরিমাণ: {r.requestedQty}</p>
@@ -696,13 +696,13 @@ function RequestsTab({ requests, persistRequests, mainInv, persistMain, staffInv
       {history.length === 0 ? <Empty text="কোনো ইতিহাস নেই" /> : (
         <div className="space-y-2">
           {history.map(r => (
-            <div key={r.id} className="bg-white border border-slate-200 rounded-xl p-3 flex justify-between items-center">
+            <div key={r.id} className="bg-white border border-slate-200 rounded-xl p-3 flex justify-between items-center shadow-sm">
               <div>
                 <p className="text-sm font-medium text-slate-700">{r.medicineName} × {r.requestedQty}</p>
                 {r.category && <span className="inline-block mt-1 bg-teal-50 text-teal-700 text-[10px] px-2 py-0.5 rounded-full">{r.category}</span>}
                 <p className="text-xs text-slate-400">{r.staffName}</p>
               </div>
-              <span className={`text-xs font-semibold px-2 py-1 rounded-full ${r.status==="approved" ? "bg-teal-100 text-teal-700" : "bg-rose-100 text-rose-700"}`}>
+              <span className={`text-xs font-semibold px-2 py-1 rounded-full shrink-0 ${r.status==="approved" ? "bg-teal-100 text-teal-700" : "bg-rose-100 text-rose-700"}`}>
                 {r.status === "approved" ? "অনুমোদিত" : "বাতিল"}
               </span>
             </div>
@@ -788,34 +788,34 @@ function StaffManageTab({ users, persistUsers, currentUser }) {
 
   return (
     <div>
-      <button onClick={()=>setShowForm(!showForm)} className="w-full bg-teal-700 text-white rounded-lg py-2.5 text-sm font-medium flex items-center justify-center gap-2 mb-4">
+      <button onClick={()=>setShowForm(!showForm)} className="w-full bg-teal-700 text-white rounded-lg py-2.5 text-sm font-medium flex items-center justify-center gap-2 mb-4 shadow-sm">
         <PlusCircle size={16}/> নতুন কর্মচারী যোগ করুন
       </button>
       {showForm && (
-        <div className="bg-white border border-slate-200 rounded-xl p-4 mb-4 space-y-2">
-          <input placeholder="কর্মচারীর নাম" value={form.name} onChange={e=>setForm({...form,name:e.target.value})} className="w-full border border-slate-300 rounded-lg px-2 py-2 text-sm" />
+        <form onSubmit={addStaff} className="bg-white border border-slate-200 rounded-xl p-4 mb-4 space-y-2 animate-fadeIn">
+          <input placeholder="कर्मचारীর নাম" value={form.name} onChange={e=>setForm({...form,name:e.target.value})} className="w-full border border-slate-300 rounded-lg px-2 py-2 text-sm" />
           <input placeholder="ইউজারনেম" value={form.username} onChange={e=>setForm({...form,username:e.target.value})} className="w-full border border-slate-300 rounded-lg px-2 py-2 text-sm" />
           <input type="password" placeholder="পাসওয়ার্ড" value={form.password} onChange={e=>setForm({...form,password:e.target.value})} className="w-full border border-slate-300 rounded-lg px-2 py-2 text-sm" />
           {formErr && <p className="text-rose-600 text-xs">{formErr}</p>}
-          <button type="button" onClick={addStaff} className="w-full bg-teal-700 text-white rounded-lg py-2 text-sm font-medium">তৈরি করুন</button>
-        </div>
+          <button type="submit" className="w-full bg-teal-700 text-white rounded-lg py-2 text-sm font-medium">তৈরি করুন</button>
+        </form>
       )}
       {staffs.length === 0 ? <Empty text="এখনো কোনো কর্মচারী যোগ করা হয়নি" /> : (
         <div className="space-y-2">
           {staffs.map(s => {
             const idLocked = !!(s.idNo && s.idNo.trim());
             return (
-            <div key={s.id} className="bg-white border border-slate-200 rounded-xl p-3">
-              <div className="flex justify-between items-center">
-                <button onClick={() => editingId === s.id ? cancelEdit() : openEdit(s)} className="flex items-center gap-2 text-left flex-1">
+            <div key={s.id} className="bg-white border border-slate-200 rounded-xl p-3 shadow-sm">
+              <div className="flex justify-between items-center gap-2">
+                <button onClick={() => editingId === s.id ? cancelEdit() : openEdit(s)} className="flex items-center gap-2 text-left flex-1 min-w-0">
                   {s.photo ? (
                     <img src={s.photo} alt={s.name} className="w-9 h-9 rounded-full object-cover shrink-0" />
                   ) : (
                     <div className="bg-teal-100 text-teal-700 rounded-full p-2 shrink-0"><User size={16}/></div>
                   )}
-                  <div>
-                    <p className="text-sm font-medium text-slate-800">{s.name}</p>
-                    <p className="text-xs text-slate-400">@{s.username}</p>
+                  <div className="truncate">
+                    <p className="text-sm font-medium text-slate-800 truncate">{s.name}</p>
+                    <p className="text-xs text-slate-400 truncate">@{s.username}</p>
                   </div>
                 </button>
                 <button onClick={()=>toggleActive(s)} className={`text-xs font-semibold px-2.5 py-1 rounded-full shrink-0 ${s.isActive!==false ? "bg-teal-100 text-teal-700" : "bg-slate-100 text-slate-500"}`}>
@@ -824,17 +824,17 @@ function StaffManageTab({ users, persistUsers, currentUser }) {
               </div>
 
               {editingId === s.id && (
-                <div className="mt-3 pt-3 border-t border-slate-100 space-y-2">
-                  <div className="bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 flex items-center justify-between">
-                    <span className="text-xs text-amber-800">বর্তমান পাসওয়ার্ড</span>
-                    <span className="text-sm font-mono font-semibold text-amber-900">{s.password}</span>
+                <div className="mt-3 pt-3 border-t border-slate-100 space-y-2 animate-fadeIn">
+                  <div className="bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 flex items-center justify-between gap-2">
+                    <span className="text-xs text-amber-800 shrink-0">বর্তমান পাসওয়ার্ড</span>
+                    <span className="text-sm font-mono font-semibold text-amber-900 break-all">{s.password}</span>
                   </div>
                   <input placeholder="নাম" value={editForm.name} onChange={e=>setEditForm({...editForm, name: e.target.value})} className="w-full border border-slate-300 rounded-lg px-2 py-2 text-sm" />
                   <input placeholder="ইউজারনেম" value={editForm.username} onChange={e=>setEditForm({...editForm, username: e.target.value})} className="w-full border border-slate-300 rounded-lg px-2 py-2 text-sm" />
                   <input type="password" placeholder="নতুন পাসওয়ার্ড (খালি রাখলে বদলাবে না)" value={editForm.password} onChange={e=>setEditForm({...editForm, password: e.target.value})} className="w-full border border-slate-300 rounded-lg px-2 py-2 text-sm" />
                   <PersonalInfoFields form={editForm} setForm={setEditForm} idLocked={idLocked} />
                   {editErr && <p className="text-rose-600 text-xs">{editErr}</p>}
-                  <div className="flex gap-2">
+                  <div className="flex gap-2 pt-2">
                     <button type="button" onClick={()=>saveEdit(s)} className="flex-1 bg-teal-700 text-white rounded-lg py-2 text-sm font-medium">সেভ করুন</button>
                     <button type="button" onClick={cancelEdit} className="flex-1 bg-slate-100 text-slate-600 rounded-lg py-2 text-sm font-medium">বাতিল</button>
                   </div>
@@ -858,7 +858,7 @@ function AdminDashboard({ currentUser, onLogout, users, persistUsers }) {
 
   const owners = users.filter(u => u.role === "owner");
   const staffs = users.filter(u => u.role === "staff");
-  const matches = (u) => u.name.toLowerCase().includes(search.toLowerCase()) || u.username.toLowerCase().includes(search.toLowerCase());
+  const matches = (u) => (u.name || "").toLowerCase().includes(search.toLowerCase()) || (u.username || "").toLowerCase().includes(search.toLowerCase());
 
   function openEdit(u) {
     setEditingId(u.id);
@@ -894,32 +894,32 @@ function AdminDashboard({ currentUser, onLogout, users, persistUsers }) {
 
   function renderUser(u) {
     return (
-      <div key={u.id} className="bg-white border border-slate-200 rounded-xl p-3">
-        <div className="flex justify-between items-center">
-          <button onClick={() => editingId === u.id ? cancelEdit() : openEdit(u)} className="flex items-center gap-2 text-left flex-1">
+      <div key={u.id} className="bg-white border border-slate-200 rounded-xl p-3 shadow-sm">
+        <div className="flex justify-between items-center gap-2">
+          <button onClick={() => editingId === u.id ? cancelEdit() : openEdit(u)} className="flex items-center gap-2 text-left flex-1 min-w-0">
             {u.photo ? (
               <img src={u.photo} alt={u.name} className="w-9 h-9 rounded-full object-cover shrink-0" />
             ) : (
               <div className="bg-amber-100 text-amber-700 rounded-full p-2 shrink-0"><User size={16}/></div>
             )}
-            <div>
-              <p className="text-sm font-medium text-slate-800">{u.name}</p>
-              <p className="text-xs text-slate-400">@{u.username} • {u.role === "owner" ? "মালিক" : "কর্মচারী"}</p>
+            <div className="truncate">
+              <p className="text-sm font-medium text-slate-800 truncate">{u.name}</p>
+              <p className="text-xs text-slate-400 truncate">@{u.username} • {u.role === "owner" ? "মালিক" : "কর্মচারী"}</p>
             </div>
           </button>
           <button onClick={()=>toggleActive(u)} className={`text-xs font-semibold px-2.5 py-1 rounded-full shrink-0 ${u.isActive!==false ? "bg-teal-100 text-teal-700" : "bg-slate-100 text-slate-500"}`}>
-            {u.isActive!==false ? "সক্রিয়" : "নিষ্ক্রিয়"}
+            {u.isActive!==false ? "সक्रिय" : "নিষ্ক্রিয়"}
           </button>
         </div>
 
         {editingId === u.id && (
-          <div className="mt-3 pt-3 border-t border-slate-100 space-y-2">
+          <div className="mt-3 pt-3 border-t border-slate-100 space-y-2 animate-fadeIn">
             <input placeholder="নাম" value={editForm.name} onChange={e=>setEditForm({...editForm, name: e.target.value})} className={fieldClass} />
             <input placeholder="ইউজারনেম" value={editForm.username} onChange={e=>setEditForm({...editForm, username: e.target.value})} className={fieldClass} />
             <input placeholder="পাসওয়ার্ড" value={editForm.password} onChange={e=>setEditForm({...editForm, password: e.target.value})} className={fieldClass} />
             <PersonalInfoFields form={editForm} setForm={setEditForm} idLocked={false} />
             {editErr && <p className="text-rose-600 text-xs">{editErr}</p>}
-            <div className="flex gap-2">
+            <div className="flex gap-2 pt-2">
               <button type="button" onClick={()=>saveEdit(u)} className="flex-1 bg-teal-700 text-white rounded-lg py-2 text-sm font-medium">সেভ করুন</button>
               <button type="button" onClick={cancelEdit} className="flex-1 bg-slate-100 text-slate-600 rounded-lg py-2 text-sm font-medium">বাতিল</button>
             </div>
@@ -933,7 +933,7 @@ function AdminDashboard({ currentUser, onLogout, users, persistUsers }) {
     <div className="min-h-screen bg-slate-50 pb-8">
       <TopBar title="Admin" subtitle="সম্পূর্ণ নিয়ন্ত্রণ — সব ইউজার এডিট করা যাবে" onLogout={onLogout} />
       <div className="p-4">
-        <div className="flex items-center gap-2 bg-white border border-slate-300 rounded-lg px-3 py-2 mb-4">
+        <div className="flex items-center gap-2 bg-white border border-slate-300 rounded-lg px-3 py-2 mb-4 shadow-sm">
           <Search size={16} className="text-slate-400" />
           <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="নাম/ইউজারনেম খুঁজুন..." className="flex-1 text-sm outline-none" />
         </div>
@@ -967,10 +967,10 @@ function ReportsTab({ sales, staffs, isOwner, categories, mainInv, staffInv }) {
     return Array.from(new Set(list.map(m => m.medicineName))).sort();
   }, [mainInv, categoryFilter]);
 
-  const filtered = useMemo(() => sales.filter(s => {
+  const filtered = useMemo(() => (sales || []).filter(s => {
     const inRange = s.date >= rFrom && s.date <= rTo;
     const staffOk = !isOwner || staffFilter === "all" || s.staffId === staffFilter;
-    const medOk = !medSearch || s.medicineName.toLowerCase().includes(medSearch.toLowerCase());
+    const medOk = !medSearch || (s.medicineName || "").toLowerCase().includes(medSearch.toLowerCase());
     return inRange && staffOk && medOk;
   }), [sales, rFrom, rTo, staffFilter, medSearch, isOwner]);
 
@@ -1000,7 +1000,7 @@ function ReportsTab({ sales, staffs, isOwner, categories, mainInv, staffInv }) {
           {categories.map(c => <option key={c} value={c}>{c}</option>)}
         </select>
       )}
-      <div className="flex items-center gap-2 bg-white border border-slate-300 rounded-lg px-3 py-2 mb-3">
+      <div className="flex items-center gap-2 bg-white border border-slate-300 rounded-lg px-3 py-2 mb-3 shadow-sm">
         <Search size={16} className="text-slate-400" />
         <input value={medSearch} onChange={e=>setMedSearch(e.target.value)} list="report-medicine-options" placeholder="ওষুধ বাছুন বা লিখে খুঁজুন..." className="flex-1 text-sm outline-none" />
         <datalist id="report-medicine-options">
@@ -1009,11 +1009,11 @@ function ReportsTab({ sales, staffs, isOwner, categories, mainInv, staffInv }) {
       </div>
 
       <div className="grid grid-cols-2 gap-2 mb-4">
-        <div className="bg-teal-700 text-white rounded-xl p-3">
+        <div className="bg-teal-700 text-white rounded-xl p-3 shadow-sm">
           <p className="text-xs text-teal-100">মোট বিক্রি (পিস)</p>
           <p className="text-xl font-bold">{totalQty}</p>
         </div>
-        <div className="bg-amber-500 text-white rounded-xl p-3">
+        <div className="bg-amber-500 text-white rounded-xl p-3 shadow-sm">
           <p className="text-xs text-amber-50">মোট টাকা</p>
           <p className="text-xl font-bold">{money(totalAmount)}</p>
         </div>
@@ -1022,14 +1022,14 @@ function ReportsTab({ sales, staffs, isOwner, categories, mainInv, staffInv }) {
       {filtered.length === 0 ? <Empty text="এই সময়ে কোনো বিক্রি নেই" /> : (
         <div className="space-y-2">
           {filtered.slice().reverse().slice(0,50).map(s => (
-            <div key={s.id} className="bg-white border border-slate-200 rounded-xl p-3 flex justify-between items-center">
+            <div key={s.id} className="bg-white border border-slate-200 rounded-xl p-3 flex justify-between items-center shadow-sm">
               <div>
                 <p className="text-sm font-medium text-slate-800">{s.medicineName}</p>
                 <p className="text-xs text-slate-400">{s.staffName} • {s.date}</p>
               </div>
-              <div className="text-right">
+              <div className="text-right ml-2">
                 <p className="text-sm font-semibold text-teal-700">{money(s.totalAmount)}</p>
-                <p className="text-xs text-slate-400">{s.quantitySold} পিস</p>
+                <p className="text-xs text-slate-400 whitespace-nowrap">{s.quantitySold} পিস</p>
               </div>
             </div>
           ))}
@@ -1042,8 +1042,8 @@ function ReportsTab({ sales, staffs, isOwner, categories, mainInv, staffInv }) {
           {stockRows.length === 0 ? <Empty text="কোনো স্টক পাওয়া যায়নি" /> : (
             <div className="space-y-2">
               {stockRows.map(row => (
-                <div key={row.id} className="bg-white border border-slate-200 rounded-xl p-3">
-                  <div className="flex justify-between items-start">
+                <div key={row.id} className="bg-white border border-slate-200 rounded-xl p-3 shadow-sm">
+                  <div className="flex justify-between items-start gap-2">
                     <div>
                       <p className="text-sm font-medium text-slate-800">{row.medicineName}</p>
                       <p className="text-xs text-slate-400">{row.staffName}</p>
@@ -1051,7 +1051,7 @@ function ReportsTab({ sales, staffs, isOwner, categories, mainInv, staffInv }) {
                     </div>
                     <ExpiryBadge expiryDate={row.expiryDate} />
                   </div>
-                  <p className="text-xs text-slate-600 mt-2">স্টক: <b>{row.quantity}</b></p>
+                  <p className="text-xs text-slate-600 mt-2 border-t border-slate-50 pt-2">স্টক: <b>{row.quantity}</b></p>
                 </div>
               ))}
             </div>
@@ -1094,9 +1094,9 @@ function StaffDashboard(props) {
 
 function InfoRow({ label, value }) {
   return (
-    <div className="flex justify-between items-start py-1.5 border-b border-slate-50 last:border-0">
-      <span className="text-xs text-slate-400 shrink-0 w-28">{label}</span>
-      <span className="text-sm text-slate-700 text-right break-words">{value || "—"}</span>
+    <div className="flex justify-between items-start py-1.5 border-b border-slate-50 last:border-0 gap-2">
+      <span className="text-xs text-slate-400 shrink-0 w-24">{label}</span>
+      <span className="text-sm text-slate-700 text-right break-words flex-1">{value || "—"}</span>
     </div>
   );
 }
@@ -1108,7 +1108,8 @@ function SelfProfileTab({ currentUser, setCurrentUser, users, persistUsers, role
   const [pwMsg, setPwMsg] = useState("");
   const [pwMsgType, setPwMsgType] = useState("error");
 
-  function changePassword() {
+  function changePassword(e) {
+    if (e && e.preventDefault) e.preventDefault();
     setPwMsg("");
     if (!oldPw || !newPw || !confirmPw) { setPwMsg("সবগুলো ঘর পূরণ করুন"); setPwMsgType("error"); return; }
     if (oldPw !== currentUser.password) { setPwMsg("বর্তমান পাসওয়ার্ড ভুল"); setPwMsgType("error"); return; }
@@ -1123,7 +1124,7 @@ function SelfProfileTab({ currentUser, setCurrentUser, users, persistUsers, role
 
   return (
     <div>
-      <div className="bg-white border border-slate-200 rounded-xl p-4 mb-4">
+      <div className="bg-white border border-slate-200 rounded-xl p-4 mb-4 shadow-sm">
         <h3 className="font-semibold text-slate-700 text-sm mb-2">{roleLabel} প্রোফাইল</h3>
         <div className="flex items-center gap-3 mb-3">
           {currentUser.photo ? (
@@ -1149,14 +1150,14 @@ function SelfProfileTab({ currentUser, setCurrentUser, users, persistUsers, role
         <p className="text-[11px] text-slate-400 mt-2">এই তথ্যগুলো শুধুমাত্র Admin পরিবর্তন করতে পারবে।</p>
       </div>
 
-      <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-2">
+      <form onSubmit={changePassword} className="bg-white border border-slate-200 rounded-xl p-4 space-y-2 shadow-sm">
         <h3 className="font-semibold text-slate-700 text-sm mb-1">পাসওয়ার্ড পরিবর্তন করুন</h3>
         <input type="password" placeholder="বর্তমান পাসওয়ার্ড" value={oldPw} onChange={e=>setOldPw(e.target.value)} className={fieldClass} />
         <input type="password" placeholder="নতুন পাসওয়ার্ড" value={newPw} onChange={e=>setNewPw(e.target.value)} className={fieldClass} />
         <input type="password" placeholder="নতুন পাসওয়ার্ড আবার লিখুন" value={confirmPw} onChange={e=>setConfirmPw(e.target.value)} className={fieldClass} />
         {pwMsg && <p className={`text-xs ${pwMsgType === "success" ? "text-teal-700" : "text-rose-600"}`}>{pwMsg}</p>}
-        <button type="button" onClick={changePassword} className="w-full bg-teal-700 text-white rounded-lg py-2 text-sm font-medium">পাসওয়ার্ড আপডেট করুন</button>
-      </div>
+        <button type="submit" className="w-full bg-teal-700 text-white rounded-lg py-2 text-sm font-medium">পাসওয়ার্ড আপডেট করুন</button>
+      </form>
       <p className="text-xs text-slate-400 mt-3">নতুন পাসওয়ার্ড দিলে তা সাথে সাথে কেন্দ্রীয় ডেটাবেজেও সংরক্ষিত হয়ে যাবে।</p>
     </div>
   );
@@ -1166,12 +1167,12 @@ function StaffInventoryTab({ myInv, categories }) {
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("all");
   const filtered = myInv.filter(m =>
-    m.medicineName.toLowerCase().includes(search.toLowerCase()) &&
+    (m.medicineName || "").toLowerCase().includes(search.toLowerCase()) &&
     (categoryFilter === "all" || m.category === categoryFilter)
   );
   return (
     <div>
-      <div className="flex items-center gap-2 bg-white border border-slate-300 rounded-lg px-3 py-2 mb-2">
+      <div className="flex items-center gap-2 bg-white border border-slate-300 rounded-lg px-3 py-2 mb-2 shadow-sm">
         <Search size={16} className="text-slate-400" />
         <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="আমার স্টকে খুঁজুন..." className="flex-1 text-sm outline-none" />
       </div>
@@ -1184,8 +1185,8 @@ function StaffInventoryTab({ myInv, categories }) {
       {filtered.length === 0 ? <Empty text="আপনার স্টকে কোনো ওষুধ নেই। 'অনুরোধ' ট্যাব থেকে চাইতে পারেন।" /> : (
         <div className="space-y-2">
           {filtered.map(m => (
-            <div key={m.id} className="bg-white border border-slate-200 rounded-xl p-3">
-              <div className="flex justify-between items-start">
+            <div key={m.id} className="bg-white border border-slate-200 rounded-xl p-3 shadow-sm">
+              <div className="flex justify-between items-start gap-2">
                 <div>
                   <p className="font-semibold text-slate-800 text-sm">{m.medicineName}</p>
                   <p className="text-xs text-slate-500">{m.genericName} • {m.companyName}</p>
@@ -1193,7 +1194,7 @@ function StaffInventoryTab({ myInv, categories }) {
                 </div>
                 <ExpiryBadge expiryDate={m.expiryDate} />
               </div>
-              <div className="flex justify-between items-center mt-2 text-xs text-slate-600">
+              <div className="flex justify-between items-center mt-2 text-xs text-slate-600 border-t border-slate-50 pt-2">
                 <span>স্টক: <b>{m.quantity}</b></span>
                 <span>মূল্য: <b>{money(m.sellingPrice)}</b></span>
               </div>
@@ -1214,12 +1215,23 @@ function StockRequestTab({ currentUser, mainInv, requests, persistRequests, cate
   const medicineOptions = mainInv.filter(m => category === "all" || m.category === category);
   const selectedMed = mainInv.find(m => m.id === medicineId);
 
+  function validateStockQuantity(medicineObj, value) {
+    if (medicineObj && value && Number(value) > medicineObj.quantity) {
+      setFormErr(`মূল স্টকে এই মুহূর্তে মাত্র ${medicineObj.quantity} ${medicineObj.unit || "পিস"} আছে — এর বেশি চাহিদা দেওয়া যাবে না`);
+    } else {
+      setFormErr("");
+    }
+  }
+
+  function handleMedicineChange(id) {
+    setMedicineId(id);
+    const targetMed = mainInv.find(m => m.id === id);
+    validateStockQuantity(targetMed, qty);
+  }
+
   function handleQtyChange(val) {
     setQty(val);
-    setFormErr("");
-    if (selectedMed && val && Number(val) > selectedMed.quantity) {
-      setFormErr(`মূল স্টকে এই মুহূর্তে মাত্র ${selectedMed.quantity} ${selectedMed.unit || "পিস"} আছে — এর বেশি চাহিদা দেওয়া যাবে না`);
-    }
+    validateStockQuantity(selectedMed, val);
   }
 
   function submit(e) {
@@ -1228,6 +1240,10 @@ function StockRequestTab({ currentUser, mainInv, requests, persistRequests, cate
     const med = mainInv.find(m => m.id === medicineId);
     if (!med || !qty) {
       setFormErr("ওষুধ ও পরিমাণ নির্বাচন করুন");
+      return;
+    }
+    if (Number(qty) <= 0) {
+      setFormErr("পরিমাণ অবশ্যই ০ থেকে বড় হতে হবে");
       return;
     }
     if (Number(qty) > med.quantity) {
@@ -1241,34 +1257,34 @@ function StockRequestTab({ currentUser, mainInv, requests, persistRequests, cate
 
   return (
     <div>
-      <div className="bg-white border border-slate-200 rounded-xl p-4 mb-4 space-y-2">
+      <form onSubmit={submit} className="bg-white border border-slate-200 rounded-xl p-4 mb-4 space-y-2 shadow-sm">
         <h3 className="font-semibold text-slate-700 text-sm mb-1">স্টক অনুরোধ পাঠান</h3>
         {categories && categories.length > 0 && (
-          <select value={category} onChange={e=>{ setCategory(e.target.value); setMedicineId(""); }} className="w-full border border-slate-300 rounded-lg px-2 py-2 text-sm">
+          <select value={category} onChange={e=>{ setCategory(e.target.value); handleMedicineChange(""); }} className="w-full border border-slate-300 rounded-lg px-2 py-2 text-sm bg-white">
             <option value="all">সব ক্যাটাগরি</option>
             {categories.map(c => <option key={c} value={c}>{c}</option>)}
           </select>
         )}
-        <select value={medicineId} onChange={e=>{ setMedicineId(e.target.value); setFormErr(""); }} className="w-full border border-slate-300 rounded-lg px-2 py-2 text-sm">
+        <select value={medicineId} onChange={e=>handleMedicineChange(e.target.value)} className="w-full border border-slate-300 rounded-lg px-2 py-2 text-sm bg-white">
           <option value="">ওষুধ নির্বাচন করুন</option>
           {medicineOptions.map(m => <option key={m.id} value={m.id}>{m.medicineName} (মূল স্টকে: {m.quantity})</option>)}
         </select>
         <input type="number" min="1" placeholder="পরিমাণ" value={qty} onChange={e=>handleQtyChange(e.target.value)} className="w-full border border-slate-300 rounded-lg px-2 py-2 text-sm" />
         {formErr && <p className="text-rose-600 text-xs">{formErr}</p>}
-        <button type="button" onClick={submit} className="w-full bg-teal-700 text-white rounded-lg py-2 text-sm font-medium">অনুরোধ পাঠান</button>
-      </div>
+        <button type="submit" className="w-full bg-teal-700 text-white rounded-lg py-2 text-sm font-medium">অনুরোধ পাঠান</button>
+      </form>
 
       <h3 className="font-semibold text-slate-700 text-sm mb-2">আমার অনুরোধসমূহ</h3>
       {myRequests.length === 0 ? <Empty text="কোনো অনুরোধ পাঠানো হয়নি" /> : (
         <div className="space-y-2">
           {myRequests.map(r => (
-            <div key={r.id} className="bg-white border border-slate-200 rounded-xl p-3 flex justify-between items-center">
+            <div key={r.id} className="bg-white border border-slate-200 rounded-xl p-3 flex justify-between items-center shadow-sm">
               <div>
                 <p className="text-sm font-medium text-slate-800">{r.medicineName} × {r.requestedQty}</p>
                 {r.category && <span className="inline-block mt-1 mb-0.5 bg-teal-50 text-teal-700 text-[10px] px-2 py-0.5 rounded-full">{r.category}</span>}
                 <p className="text-xs text-slate-400">{new Date(r.requestedAt).toLocaleDateString("bn-BD")}</p>
               </div>
-              <span className={`text-xs font-semibold px-2 py-1 rounded-full ${
+              <span className={`text-xs font-semibold px-2 py-1 rounded-full shrink-0 ${
                 r.status==="approved" ? "bg-teal-100 text-teal-700" : r.status==="rejected" ? "bg-rose-100 text-rose-700" : "bg-amber-100 text-amber-700"
               }`}>
                 {r.status==="approved" ? "অনুমোদিত" : r.status==="rejected" ? "বাতিল" : "অপেক্ষমাণ"}
@@ -1285,10 +1301,10 @@ function SellTab({ currentUser, myInv, staffInv, persistStaffInv, sales, persist
   const [category, setCategory] = useState("all");
   const [medicineRowId, setMedicineRowId] = useState("");
   const [qty, setQty] = useState("");
+  const [formErr, setFormErr] = useState("");
   const recent = sales.filter(s => s.staffId === currentUser.id).sort((a,b)=>new Date(b.soldAt)-new Date(a.soldAt)).slice(0,15);
   const medicineOptions = myInv.filter(m => category === "all" || m.category === category);
 
-  const [formErr, setFormErr] = useState("");
   function submit(e) {
     if (e && e.preventDefault) e.preventDefault();
     setFormErr("");
@@ -1298,6 +1314,7 @@ function SellTab({ currentUser, myInv, staffInv, persistStaffInv, sales, persist
       return;
     }
     const soldQty = Number(qty);
+    if (soldQty <= 0) { setFormErr("বিক্রির পরিমাণ অবশ্যই ০ থেকে বড় হতে হবে।"); return; }
     if (soldQty > row.quantity) { setFormErr("আপনার স্টকে এত পরিমাণ নেই।"); return; }
 
     const newStaffInv = staffInv.map(s => s.id === row.id ? { ...s, quantity: s.quantity - soldQty } : s);
@@ -1306,6 +1323,7 @@ function SellTab({ currentUser, myInv, staffInv, persistStaffInv, sales, persist
     const saleEntry = {
       id: uid(), staffId: currentUser.id, staffName: currentUser.name, medicineId: row.medicineId,
       medicineName: row.medicineName, genericName: row.genericName, companyName: row.companyName,
+      category: row.category || "", 
       quantitySold: soldQty, unitPrice: row.sellingPrice, totalAmount: soldQty * row.sellingPrice,
       soldAt: new Date().toISOString(), date: todayISO(),
     };
@@ -1315,33 +1333,33 @@ function SellTab({ currentUser, myInv, staffInv, persistStaffInv, sales, persist
 
   return (
     <div>
-      <div className="bg-white border border-slate-200 rounded-xl p-4 mb-4 space-y-2">
+      <form onSubmit={submit} className="bg-white border border-slate-200 rounded-xl p-4 mb-4 space-y-2 shadow-sm">
         <h3 className="font-semibold text-slate-700 text-sm mb-1">বিক্রি এন্ট্রি করুন</h3>
         {categories && categories.length > 0 && (
-          <select value={category} onChange={e=>{ setCategory(e.target.value); setMedicineRowId(""); }} className="w-full border border-slate-300 rounded-lg px-2 py-2 text-sm">
+          <select value={category} onChange={e=>{ setCategory(e.target.value); setMedicineRowId(""); }} className="w-full border border-slate-300 rounded-lg px-2 py-2 text-sm bg-white">
             <option value="all">সব ক্যাটাগরি</option>
             {categories.map(c => <option key={c} value={c}>{c}</option>)}
           </select>
         )}
-        <select value={medicineRowId} onChange={e=>setMedicineRowId(e.target.value)} className="w-full border border-slate-300 rounded-lg px-2 py-2 text-sm">
+        <select value={medicineRowId} onChange={e=>setMedicineRowId(e.target.value)} className="w-full border border-slate-300 rounded-lg px-2 py-2 text-sm bg-white">
           <option value="">ওষুধ নির্বাচন করুন</option>
           {medicineOptions.map(m => <option key={m.id} value={m.id}>{m.medicineName} (স্টকে: {m.quantity})</option>)}
         </select>
         <input type="number" min="1" placeholder="বিক্রয় পরিমাণ" value={qty} onChange={e=>setQty(e.target.value)} className="w-full border border-slate-300 rounded-lg px-2 py-2 text-sm" />
         {formErr && <p className="text-rose-600 text-xs">{formErr}</p>}
-        <button type="button" onClick={submit} className="w-full bg-teal-700 text-white rounded-lg py-2 text-sm font-medium">বিক্রি নিশ্চিত করুন</button>
-      </div>
+        <button type="submit" className="w-full bg-teal-700 text-white rounded-lg py-2 text-sm font-medium">বিক্রি নিশ্চিত করুন</button>
+      </form>
 
       <h3 className="font-semibold text-slate-700 text-sm mb-2">সাম্প্রতিক বিক্রি</h3>
       {recent.length === 0 ? <Empty text="এখনো কোনো বিক্রি হয়নি" /> : (
         <div className="space-y-2">
           {recent.map(s => (
-            <div key={s.id} className="bg-white border border-slate-200 rounded-xl p-3 flex justify-between items-center">
+            <div key={s.id} className="bg-white border border-slate-200 rounded-xl p-3 flex justify-between items-center shadow-sm">
               <div>
                 <p className="text-sm font-medium text-slate-800">{s.medicineName} × {s.quantitySold}</p>
                 <p className="text-xs text-slate-400">{new Date(s.soldAt).toLocaleString("bn-BD")}</p>
               </div>
-              <p className="text-sm font-semibold text-teal-700">{money(s.totalAmount)}</p>
+              <p className="text-sm font-semibold text-teal-700 ml-2 shrink-0">{money(s.totalAmount)}</p>
             </div>
           ))}
         </div>
